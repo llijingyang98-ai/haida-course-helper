@@ -37,7 +37,7 @@ function render(){
   const b=document.createElement('a');b.textContent='选课';b.href='#example-stable-course-'+r[0]+r[2];div.append(b);
   b.onclick=e=>{
    e.preventDefault();top.events.push(['select',r[0]+r[2],top.Date.now()]);
-   const rtype=submit;
+   const rtype=top.persistRetries&&top.events.filter(e=>e[0]==='select'&&e[1]===r[0]+r[2]).length>1?'success':submit;
    setTimeout(()=>{
     const msg=document.createElement('div');msg.className='layui-layer-msg';
     if(rtype==='unknown')return;
@@ -257,7 +257,7 @@ def run(p):
     check('teacher only',lo('#items button').count()==1 and '示范课丙' in results() and events()[-1][1]=='')
     click('#items button:first-child')
     check('same and different classes',lo('article').count()==4 and not selected())
-    lookup('示范课甲','不匹配')
+    lo('#scope').select_option('getBxxkxx');lookup('示范课甲','不匹配')
     check('empty result keeps targets','未查到课程' in hint() and not lo('#items button').count() and lo('article').count()==4)
     click('#preview');step(6900)
     check('monitor can recover after manual empty search',not selected() and '预览完成' in lo('summary').inner_text() and cards().count('搜索结果第')==4)
@@ -364,6 +364,172 @@ def run(p):
     click('#clear');add(4)
     click('#auto');click('#run');step(3500)
     check('school-style JS link runs',selected()==['DEMO20201'] and '所有课程' in info())
+
+    def nav():
+        return next(fr for fr in page.frames if fr.url.endswith('/xsxk/selectBottom'))
+    def menu(js):return nav().evaluate(js)
+    def labels():return lo('#scope option').all_text_contents()
+    def add_nav():
+        menu("""() => {
+          let head=document.createElement('ul');head.className='layui-tab-title';
+          document.body.prepend(head);
+          let first=true;
+          for(const e of [...document.querySelectorAll('li')]){
+            head.append(e);if(first){e.classList.add('layui-this');first=false}
+          }
+          const setup=(el,route)=>{
+            el.onclick=()=>{
+              for(const other of head.children)other.classList.remove('layui-this');
+              el.classList.add('layui-this');top.events.push(['nav',el.textContent,top.Date.now()]);go(route);
+            }
+          };
+          for(const [n,route] of ['getBxxkxx','getXxxk','getKnjxk'].entries())setup(head.children[n],route);
+          window.appendEntry=(name,key,flags='')=>{
+            const l=document.createElement('li');l.textContent=name;l.className=flags;head.append(l);setup(l,key);return l;
+          };
+          appendEntry('选课学分情况','score');
+          appendEntry('选课结果','results');
+          appendEntry('选课/退选日志','log');
+          appendEntry('安全退出选课','exit');
+          appendEntry('切换选课轮次','turn');
+          appendEntry('选课操作说明','help');
+          appendEntry('退课','drop');
+          appendEntry('选课','action');
+          appendEntry('选课须知','terms');
+          appendEntry('选课申请','post');
+          appendEntry('公共选修课','demoCommon');
+          appendEntry('跨专业跨年级选课','demoAcross');
+          appendEntry('新生研讨课选课','demoSeminar');
+          appendEntry('艺术课','demoArt');
+          appendEntry('隐藏选课','hide').hidden=true;
+          appendEntry('实训课选课（未开放）','closed','layui-disabled');
+        }""")
+        step(350)
+    def goto_scope(name):
+        lo('#scope').select_option(label=name)
+        click('#search');step(2400)
+    def last_menu():return [x[1] for x in events() if x[0]=='nav']
+    def scope_search(word,button):
+        lo('#keyword').fill(word);click(button);step(3100)
+    fresh()
+    check('legacy menu seen','必修选课' in labels() and '专业内跨年级选课' in labels())
+    check('initial shortcuts truthful',all(lo(q).get_attribute('data-present')=='no' for q in ['#publicScope','#majorScope']))
+    lo('#keyword').fill('DEMO202');click('#publicScope');step(1500)
+    check('no fallback to required',not events() and '没有显示' in hint() and '公选课' in hint())
+    click('#search');step(500)
+    check('unavailable remains selected and safe',not events() and '公选课' in hint())
+    click('#majorScope');step(450)
+    check('within-major grade is not cross-major',not events() and '没有显示' in hint() and '跨专业选课' in hint())
+    add_nav()
+    check('dynamic menu appearance',{'公共选修课','跨专业跨年级选课','新生研讨课选课','艺术课'}<=set(labels()) and '隐藏选课' not in labels())
+    check('blocked non courses',not any(s in ''.join(labels()) for s in ['退出','退选','结果','日志','说明','学分情况','申请','须知','退课','轮次']))
+    check('disabled tabs excluded from click',lo('option[value="tab:实训课选课"]').is_disabled())
+    check('aliases live',lo('#publicScope').get_attribute('data-present')=='yes' and lo('#majorScope').get_attribute('data-present')=='yes')
+    check('scan has no requests',not events())
+    scope_search('DEMO202','#publicScope')
+    check('public shortcut filters after switch',last_menu()==['公共选修课'] and '示范课乙' in results() and '公共选修课' in hint() and 'demoCommon' in frame().url and not selected())
+    click('#items button:first-child');continue_adding()
+    scope_search('DEMO303','#majorScope')
+    check('major shortcut independent from grade',last_menu()[-1]=='跨专业跨年级选课' and 'demoAcross' in frame().url and '示范课丙' in results())
+    click('#items button:first-child')
+    check('records carry exact source tabs','公共选修课' in cards() and '跨专业跨年级选课' in cards() and lo('article').count()==2)
+    click('#preview');step(8600)
+    check('cross scope preview',last_menu()[-2:]==['公共选修课','跨专业跨年级选课'] and not selected() and '预览完成' in lo('summary').inner_text() and cards().count('搜索结果第')==2)
+    menu("document.querySelectorAll('li').forEach(e=>{if(e.textContent==='公共选修课')e.remove()})");step(320)
+    before=events();click('#preview');step(900)
+    check('removed section cannot redirect queued class',not selected() and before==events() and '没有显示' in info() and '公共选修课' in info())
+    fresh();add_nav()
+    goto_scope('新生研讨课选课')
+    check('arbitrary unknown endpoint works',frame().url.endswith('/demoSeminar') and '已定位' in lo('summary').inner_text() and not selected() and len(events())==1)
+    click('#pick');click('#items button:first-child');check('manually read new type','新生研讨课选课' in cards())
+    click('#clear');click('#majorScope');step(3000)
+    check('no query just open',frame().url.endswith('/demoAcross') and not [e for e in events() if e[0]=='query'])
+    click('#scan');check('rescan names and no submit','跨专业跨年级选课' in hint() and not selected())
+    fresh();add_nav()
+    menu("appendEntry('公选课（网络）','demoNet');true");step(420)
+    click('#publicScope');step(2500)
+    check('ambiguous public refuses first',not events() and '多个入口' in hint() and '公选课（网络）' in hint())
+    goto_scope('公选课（网络）')
+    check('explicit alternative reached','demoNet' in frame().url and '已定位' in lo('summary').inner_text())
+    fresh();add_nav()
+    menu("appendEntry('公共选修课','demoDuplicate');true");step(320)
+    click('#publicScope');step(2000)
+    check('duplicate label fails closed',not events() and '同名' in hint())
+    fresh();add_nav()
+    menu("document.querySelectorAll('li').forEach(e=>{if(e.textContent==='公共选修课')e.setAttribute('aria-disabled','true')})")
+    step(400);click('#publicScope');step(1700)
+    check('closed public respects disabled',not events() and '未开放' in hint())
+    menu("document.querySelectorAll('li').forEach(e=>{if(e.textContent==='公共选修课'){e.removeAttribute('aria-disabled');e.textContent='全校性选修课'}})")
+    step(450);click('#publicScope');step(3100)
+    check('reopened alias detected',frame().url.endswith('/demoCommon') and last_menu()==['全校性选修课'])
+    fresh();add_nav()
+    menu("document.querySelectorAll('li').forEach(e=>{if(e.textContent==='公共选修课')e.onclick=()=>go('getXxxk')})")
+    lo('#keyword').fill('DEMO202');click('#publicScope');step(24700)
+    check('different selected tab blocked',not events() and not selected() and '需检查' in lo('summary').inner_text())
+    fresh();add_nav()
+    menu("document.querySelectorAll('li').forEach(e=>{if(e.textContent==='公共选修课')e.onclick=()=>{}})")
+    scope_search('DEMO202','#publicScope');step(22900)
+    check('old panel not retagged',not events() and '未确认' in hint())
+    fresh();add_nav()
+    menu("""() => {document.querySelectorAll('li').forEach(e=>{if(e.textContent==='公共选修课')e.onclick=()=>{for(const x of e.parentElement.children)x.classList.remove('layui-this');e.classList.add('layui-this');document.querySelector('iframe').contentWindow.render()}})}""")
+    scope_search('DEMO202','#publicScope')
+    check('shared URL freshly redrawn',len(events())==1 and events()[0][0]=='query' and '公共选修课' in hint() and 'DEMO202' in results())
+    fresh();add_nav()
+    lo('#scope').select_option('@auto');lookup('DEMO303')
+    check('auto search stops on first','示范课丙' in results() and not last_menu() and len(events())==1 and lo('#nextScope').is_visible())
+    click('#nextScope');step(3100)
+    check('auto search continue','选修选课' in hint() and last_menu()==['选修选课'] and not selected())
+    click('#items button:first-child');lookup('缺失测试');step(1600);click('#cancelSearch');before=events();step(9500)
+    check('cancel prevents subsequent switches',events()==before and not selected() and lo('article').count()==1)
+    fresh();add_nav()
+    menu("""() => {for(const e of [...document.querySelectorAll('li')]) if(!['必修选课','公共选修课','跨专业跨年级选课'].includes(e.textContent))e.remove()}""")
+    f("all.length=0;render()");step(350)
+    lo('#scope').select_option('@auto');lookup('DEMO202');step(4700)
+    check('auto searches after an empty first section',last_menu()==['公共选修课'] and '示范课乙' in results() and '公共选修课' in hint() and not selected())
+    click('#nextScope');step(3100)
+    check('auto reaches last section',last_menu()[-1]=='跨专业跨年级选课' and lo('#nextScope').is_hidden() and not selected())
+    fresh();add_nav()
+    scope_search('DEMO101','#publicScope');click('#nextPage');step(1400)
+    check('pagination on discovered section', '第 2 页' in hint() and '模拟合班03' in results())
+    menu("go('getXxxk')");step(2300);click('#items button:first-child')
+    check('stale result rejected after manual tab switch',not lo('article').count() and not selected())
+    fresh();add_nav()
+    scope_search('DEMO202','#publicScope');click('#items button:first-child');continue_adding()
+    scope_search('DEMO303','#majorScope');click('#items button:first-child')
+    review();proceed();step(17000)
+    check('batch crosses new sections only on receipt', '所有课程' in info() and selected()==['DEMO20201','DEMO20201','DEMO30301','DEMO30301'])
+    fresh();add_nav()
+    menu("appendEntry('新课选课','freshDemo');true");step(350)
+    lo('#scope').select_option(label='新课选课');menu("document.querySelectorAll('li').forEach(e=>{if(e.textContent==='新课选课')e.remove()})");step(410)
+    before=events();lo('#keyword').fill('DEMO202');click('#search');step(3800)
+    check('disappeared chosen scope never falls back',before==events() and '没有显示' in hint())
+    fresh();add_nav()
+    check('auto discovery is initial',lo('#scope').input_value()=='@auto')
+    menu("""() => {
+      document.body.insertAdjacentHTML('beforeend','<ul class="legend"><li>必修</li><li>限选</li><li>跨专业选课</li></ul>');
+      appendEntry('创新创业','demoInnovation');
+      appendEntry('校级选修课1','demoPart1');
+      appendEntry('校级选修课2','demoPart2');
+      appendEntry('通识选修课（已结束）','unavailable');
+      appendEntry('选课提交','unsafe');
+      appendEntry('体育选课','demoGym').setAttribute('aria-hidden','true');
+    }""");step(380)
+    check('no legends or buttons',not (set(labels())&{'必修','限选','跨专业选课','选课提交','体育选课'}))
+    check('new categories and trailing digits',{'创新创业','校级选修课1','校级选修课2'}<=set(labels()))
+    check('ended status disabled',lo('option[value="tab:通识选修课"]').is_disabled())
+    goto_scope('创新创业');check('unknown short name navigates safely',frame().url.endswith('/demoInnovation') and not selected())
+    fresh();add_nav()
+    menu("""() => {
+      const nav=document.querySelector('ul.layui-tab-title');
+      for(const el of nav.children)if(el.textContent==='跨专业跨年级选课')el.innerHTML='<a href="#">跨专业选课</a>';
+    }""");step(380)
+    scope_search('DEMO202','#majorScope')
+    check('nested anchor only one menu entry',labels().count('跨专业选课')==1 and last_menu()==['跨专业选课'] and 'DEMO202' in results() and not selected())
+    fresh();add_nav();click('#publicScope');step(2600)
+    scope_search('DEMO202','#search');click('#items button:first-child');continue_adding()
+    scope_search('DEMO303','#majorScope');click('#items button:first-child')
+    page.evaluate('window.persistRetries=true');click('#auto');click('#run');step(19800)
+    check('automatic monitoring revisits each tab',set(selected())=={'DEMO20201','DEMO30301'} and '所有课程' in info() and lo('#stop').is_disabled())
 
     page.goto(DEMO)
     page.evaluate("Object.defineProperty(navigator,'clipboard',{value:{writeText:s=>window.copiedScript=s}})")
