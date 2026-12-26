@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         海大选课助手
 // @namespace    local.hainanu.course
-// @version      2.0.1
-// @description  按课程编号和教师跨页轮询，逐班核验余量、冲突和选课回执
+// @version      2.1.0
+// @description  输入课程名称或编号、教师查课，加入跨页监控队列，按班核验余量和选课回执
 // @match        https://jxgl.hainanu.edu.cn/jsxsd/framework/*
 // @match        https://jxgl.hainanu.edu.cn/jsxsd/xsxk/*
 // @match        https://jxgl.hainanu.edu.cn/jsxsd/xsxkkc/*
@@ -31,7 +31,7 @@
    hint.style.cssText='position:fixed;right:12px;top:42px;z-index:2147483645';
    hint.attachShadow({mode:'open'}).innerHTML=`<details style="background:#095e62;color:white;font:14px/1.65 system-ui;padding:8px 12px;border-radius:10px;max-width:260px">
      <summary style="cursor:pointer">海大选课助手 · 使用说明</summary>
-     请进入「培养管理 → 选课管理 → 学生选课中心」，选择批次并进入选课。打开课程列表后，点「从课表添加」。若另开窗口，请在新窗口操作。
+     请进入「培养管理 → 选课管理 → 学生选课中心」，选择批次并进入选课。进入选课后，在助手中直接搜索课程。若另开窗口，请在新窗口操作。
      </details>`;
    document.body.append(hint);
    const seen=new WeakSet();
@@ -82,12 +82,47 @@
     #pick{background:#075859;color:white}#autoLabel{font-weight:600}
     output{display:block;background:#edf5f5;overflow-wrap:anywhere;border-radius:8px;padding:9px 10px;margin-top:8px;font-size:13px;white-space:pre-line}
     #intervalNote{margin:3px 0}#date{width:100%}#events{margin-top:6px}#events small{font-size:11px;padding-top:4px}
+    [hidden]{display:none!important}
+    #lookup{padding:0 0 9px;border-bottom:1px solid #dae7e6;margin-bottom:10px}
+    select{font:inherit;min-width:0;padding:6px 4px;border:1px solid #b9cdcf;color:#183747;background:#fff;border-radius:8px}
+    #lookup label{font-size:12px;font-weight:600;margin:0 0 4px;color:#446470}
+    #keyword{width:100%;margin-bottom:7px}
+    .searchRow{display:grid;grid-template-columns:minmax(86px,1fr) minmax(85px,1.1fr) auto;gap:6px}
+    #teacher{width:100%;min-width:0}
+    #search{background:#075859;color:white;min-width:57px}
+    #pick{background:#e8f3f1;color:#125757}
+    #feedback{font-size:12px;overflow-wrap:anywhere;margin-top:7px;color:#245953}
+    #feedback[data-error=yes]{color:#993c23}
+    #browse{border-bottom:1px solid #dbe8e7;margin:0 0 9px;padding-bottom:8px}
+    #browse .line{justify-content:flex-start;gap:4px;margin:4px 0 0}
+    #browse .line button,#cancelSearch{font-size:12px;padding:4px 8px}
+    #cancelSearch{margin-top:5px}#hideResults{margin-left:auto}
+    #items button{padding:7px 9px;margin:5px 0}#items button small{margin-top:2px}
+    #items .add{float:right;border-radius:9px;background:#e3f3ef;font-size:12px;padding:2px 6px;margin-left:4px}
+    input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid #17817e;outline-offset:1px}
+    #items button:disabled{opacity:.72}
     .sep{border-top:1px solid #dfebeb;margin:9px 0}
   </style>
-  <details open><summary>海大选课助手 · 2.0.1</summary>
+  <details open><summary>海大选课助手 · 2.1.0</summary>
   <main>
+    <section id="lookup" aria-label="搜索课程">
+      <label for="keyword">课程名称或编号</label>
+      <input id="keyword" type="search" autocomplete="off" placeholder="输入课程名称或编号，按回车搜索">
+      <div class="searchRow">
+        <select id="scope" aria-label="选课栏目">
+          <option value="">当前栏目</option><option value="getBxxkxx">必修选课</option><option value="getXxxk">选修选课</option><option value="getKnjxk">专业内跨年级选课</option>
+        </select>
+        <input id="teacher" type="search" aria-label="上课教师" placeholder="教师（可选）" autocomplete="off">
+        <button id="search">搜索</button>
+      </div>
+      <div id="feedback" role="status">可只填教师。未打开课程列表时，默认查必修。</div>
+      <button id="cancelSearch" hidden>取消搜索</button>
+    </section>
+    <section id="browse" hidden>
+      <div id="items"></div>
+      <div class="line"><button id="backPage">上一页</button><button id="nextPage">下一页</button><button id="hideResults">收起结果</button></div>
+    </section>
     <div class="line"><button id="pick">从课表添加</button><b id="count">0 个目标</b><button id="clear">清空</button></div>
-    <div id="items"></div>
     <div id="queue"></div>
     <small id="how">在不同页或栏目逐个添加。相同课程编号的班级互为备选，不同课程分别选。刷新页面会清空队列。</small>
     <div class="sep"></div>
@@ -97,7 +132,7 @@
     <label id="autoLabel"><input type="checkbox" id="auto">自动选课，明确失败后重试</label>
     <small>未勾选只提醒。自动模式把明确的选课提示显示在下方。确认框、验证码和结果不明时请手动处理。</small>
     <div class="line" id="actions"><button id="run">开始监控</button><button id="stop" disabled>停止</button></div>
-    <output aria-live="polite">请先打开课程列表。点击“只查一轮”可验证所有目标，不会选课。</output>
+    <output aria-live="polite">搜索后点击班级加入监控。只查一轮不会提交选课。</output>
     <div id="events"></div>
   </main></details>`;
   const $=s=>ui.querySelector(s), summary=$('summary'), items=$('#items'), queue=$('#queue');
@@ -164,6 +199,24 @@
   }
   const same=(target,row)=>target.identity===row.identity&&(!target.ref||target.ref===row.ref||row.chosen);
   const targets=[];
+  let searchPage=null;
+  function searchHint(s,error=false){
+    $('#feedback').textContent=s;
+    $('#feedback').dataset.error=error?'yes':'no';
+  }
+  function closeResults(clear=true){
+    items.replaceChildren();searchPage=null;$('#browse').hidden=true;
+    if(clear)searchHint('可只填教师。未打开课程列表时，默认查必修。');
+  }
+  function targetButtons(){
+    for(const b of items.children){
+      const r=b.rowData;
+      if(!r)continue;
+      const exists=targets.some(t=>same(t,r));
+      b.disabled=!!active||exists||r.chosen;
+      b.querySelector('.add').textContent=exists?'已添加':r.chosen?'已选':'＋ 加入监控';
+    }
+  }
   let active=null, originalTitle, flashing;
   function alertRow(r){
     clearAlert();
@@ -190,6 +243,10 @@
     $('#clear').disabled=!targets.length||!!active;
     for(const id of ['pick','preview','run','auto','date','seconds'])$('#'+id).disabled=!!active;
     $('#stop').disabled=!active;
+    for(const id of ['keyword','teacher','scope','search'])$('#'+id).disabled=!!active;
+    $('#cancelSearch').hidden=!active?.search;
+    $('#lookup').hidden=!!active&&!active.search;
+    targetButtons();
     queue.replaceChildren();
     targets.forEach((t,i)=>{
       const card=node('article','');card.dataset.tone=t.tone;
@@ -210,37 +267,135 @@
   }
   function add(r){
     if(active)return;
-    if(!r.tr.isConnected||!docs(root).includes(r.d))throw Error('列表已切换，请重新从课表添加。');
+    if(!r.tr.isConnected||!docs(root).includes(r.d)||busy(r.d))throw Error('学校列表已切换，请重新搜索。');
     const now=read(r.d).filter(x=>same(r,x));
     if(now.length!==1)throw Error('未能唯一匹配，请重新查询后添加。');
+    if(now[0].chosen)throw Error('这个班已选，无需加入监控。');
     if(targets.some(t=>same(t,r)))throw Error('这个班已在队列中。');
     const {code,teacher,kind,identity,ref,label,detail,state,tone,name}=now[0];
     targets.push({code,teacher,kind,identity,ref,label,detail,name,state,tone,attempts:0,done:false});
-    items.replaceChildren();display();queue.scrollTop=queue.scrollHeight;
+    if(!searchPage)closeResults();
+    display();queue.scrollTop=queue.scrollHeight;
+    if(searchPage)searchHint('已加入 '+label+' · 可继续添加其他班级。');
     status('已加入 '+label+'。可继续翻页添加，或点“只查一轮”。','待机');
+  }
+  function showChoices(rows,source=null){
+    closeResults(false);
+    searchPage=source;
+    $('#browse').hidden=false;
+    for(const r of rows){
+      const b=node('button','');
+      b.dataset.tone=r.tone;b.rowData=r;
+      const tag=node('span','');tag.className='add';
+      b.append(tag,node('b',r.label),node('small',[r.code,r.detail].filter(Boolean).join(' · ')),node('small',r.state));
+      b.onclick=()=>{
+        try{add(r)}
+        catch(e){closeResults(false);searchHint(e.message,true);status(e.message,'需检查')}
+      };
+      items.append(b);
+    }
+    targetButtons();items.scrollTop=0;
+    for(const [id,selector] of [['backPage','#dataView_previous'],['nextPage','#dataView_next']]){
+      const btn=$('#'+id);
+      btn.hidden=!source;
+      btn.disabled=!source||!enabled(source.d.querySelector(selector))||(id==='backPage'&&source.page<=1);
+    }
+  }
+  function browsePage(d,kind,word,teacher){
+    const rows=read(d);
+    if(!rows.length){
+      closeResults(false);
+      const message=tabs.get(kind)+' · 未查到课程。请检查名称、教师或切换栏目，并检查校方筛选条件。';
+      searchHint(message,true);status('没有匹配的班级，已保留监控列表。','无结果');return;
+    }
+    const page=pageNumber(d);
+    const count=text(d.querySelector('#dataView_info')).match(/共\s*([\d,]+)\s*(?:项|条)/)?.[1];
+    const title=tabs.get(kind)+' · 第 '+page+' 页 · '+(count?'共 '+count+' 条':'本页 '+rows.length+' 条');
+    showChoices(rows,{d,kind,word,teacher,page});
+    searchHint(title+' · 可直接加入多个班级');
+    status('点击结果只添加到监控列表，不会提交选课。','搜索结果');
+    $('main').scrollTop=0;
+  }
+  function checkSearchValues(d,word,teacher){
+    const fields=searchFields(d);
+    if(norm(fields.code.value)!==word||norm(fields.teacher?.value)!==teacher)
+      throw Error('学校查询条件已改变，请重新搜索。');
+  }
+  async function findClasses(direction=0){
+    if(active)return;
+    const prior=searchPage;
+    const word=norm($('#keyword').value), teacher=norm($('#teacher').value);
+    if(!word&&!teacher){
+      closeResults(false);searchHint('请输入课程名称、编号或教师。',true);$('#keyword').focus();return;
+    }
+    const kind=$('#scope').value||getKind(classDocs()[0]||root);
+    const chosen=tabs.has(kind)?kind:'getBxxkxx';
+    const run={controller:new AbortController(),page:location.href,bound:new WeakSet(),interval:1000,
+      next:0,search:true,auto:false,preview:true,actions:0,phase:'搜索中'};
+    clearAlert();closeResults(false);active=run;display();
+    searchHint('正在查询'+tabs.get(chosen)+'…');
+    try{
+      for(const d of uniqueDocs())guard(run,d);
+      let d,button;
+      if(direction){
+        if(!prior||prior.kind!==chosen||prior.word!==word||prior.teacher!==teacher)
+          throw Error('筛选条件已改变，请重新搜索。');
+        d=prior.d;ensureList(run,d);
+        if(prior.page!==pageNumber(d))throw Error('学校页码已切换，请重新搜索。');
+        checkSearchValues(d,word,teacher);
+        button=d.querySelector(direction>0?'#dataView_next':'#dataView_previous');
+        if(!enabled(button))throw Error('已经到达分页边界。');
+      }else{
+        d=await switchTo(run,{kind:chosen});
+        await pace(run,'正在搜索'+tabs.get(chosen));ensureList(run,d);
+        const fields=searchFields(d);
+        if(teacher&&!fields.teacher)throw Error('该栏目没有教师筛选框，请清空教师再试。');
+        setField(fields.code,word);setField(fields.teacher,teacher);
+        button=fields.button;
+      }
+      if(!await redraw(run,d,button,'课程搜索'))throw Error('学校暂时繁忙，请稍后搜索。');
+      ensureList(run,d);checkSearchValues(d,word,teacher);
+      if(direction&&pageNumber(d)!==prior.page+direction)throw Error('未能进入目标页，请重新搜索。');
+      // A visible page change is mandatory. Do not reuse previously captured rows.
+      finish('搜索完成。','搜索结果');
+      browsePage(d,chosen,word,teacher);
+    }catch(e){
+      if(e===aborted||active&&active!==run)return;
+      if(active===run)finish(e.message,'需检查');
+      else status(e.message,'需检查');
+      closeResults(false);searchHint(e.message,true);
+    }
+  }
+  $('#search').onclick=()=>findClasses();
+  $('#cancelSearch').onclick=()=>{if(active?.search)finish('已取消搜索，已保留监控列表。','待机')};
+  $('#nextPage').onclick=()=>findClasses(1);
+  $('#backPage').onclick=()=>findClasses(-1);
+  $('#hideResults').onclick=()=>{if(!active){closeResults();status('已收起搜索结果。','待机')}};
+  for(const field of [$('#keyword'),$('#teacher'),$('#scope')]){
+    field.addEventListener('input',()=>{if(!active)closeResults()});
+    if(field!==$('#scope'))field.addEventListener('keydown',e=>{
+      if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){
+        e.preventDefault();e.stopPropagation();findClasses();
+      }
+    });
   }
   $('#pick').onclick=()=>{
     if(active)return;
     clearAlert();
-    if(items.childElementCount){items.replaceChildren();status('已收起候选列表。','待机');return}
+    if(items.childElementCount&&!searchPage){closeResults();status('已收起候选列表。','待机');return}
     try{
       const d=current(),rows=read(d);
-      if(!rows.length)throw Error('当前列表没有课程，请调整筛选条件。');
-      const ready=rows.filter(r=>r.ready).length, clashes=rows.filter(r=>r.conflict).length;
-      status('本页 '+rows.length+' 个班 · 可选 '+ready+' · 冲突 '+clashes+'。点班级只加入队列。','选择班级');
-      for(const r of rows){
-        const b=node('button','');b.dataset.tone=r.tone;
-        const exists=targets.some(t=>same(t,r));
-        b.disabled=r.chosen||exists;
-        b.append(node('b',(exists?'已添加 · ':'＋ ')+r.label),node('small',r.detail),node('small',r.state));
-        b.onclick=()=>{try{add(r)}catch(e){items.replaceChildren();status(e.message,'需检查')}};
-        items.append(b);
-      }
-    }catch(e){status(e.message,'待机')}
+      if(!rows.length)throw Error('当前列表没有课程。可直接输入名称、编号或教师搜索。');
+      const ready=rows.filter(r=>r.ready).length,clashes=rows.filter(r=>r.conflict).length;
+      const hint='本页 '+rows.length+' 个班 · 可选 '+ready+' · 冲突 '+clashes;
+      showChoices(rows);
+      searchHint(hint);status(hint+'。点班级只加入队列。','选择班级');
+    }catch(e){closeResults(false);searchHint(e.message,true);status(e.message,'待机')}
   };
+
   $('#clear').onclick=()=>{
     if(active)return;
-    targets.length=0;items.replaceChildren();$('#events').replaceChildren();clearAlert();
+    targets.length=0;closeResults();$('#events').replaceChildren();clearAlert();
     $('#auto').checked=false;display();status('助手队列已清空。','待机');
   };
   const modals='dialog[open],[aria-modal=true],.layui-layer-dialog,.layui-layer-iframe,.layui-layer-page,.layui-layer-msg,.sweet-alert,.messager-window';
@@ -269,6 +424,7 @@
   function finish(message,mode='已停止'){
     const run=active;active=null;
     run?.controller.abort();
+    if(run?.search)searchHint(message,mode==='需检查');
     if(run?.pending){
       reviewCourse(run.pending,'结果待核对，核实后移除或重新添加');
     }
@@ -298,10 +454,12 @@
     while(Date.now()<run.next){
       const left=run.next-Date.now();
       status(description+' · '+Math.ceil(left/1000)+' 秒后继续',run.phase);
+      if(run.search)searchHint(description+' · '+Math.ceil(left/1000)+' 秒后继续');
       await wait(run,Math.min(left,1000));check(run);
     }
     if(blocked())throw Error('有弹窗未处理，本轮已停止。');
     status(description,run.phase);
+    if(run.search)searchHint(description+'…');
   }
   function sent(run){
     run.next=Date.now()+run.interval;
@@ -595,9 +753,9 @@
   }
   function start(preview){
     if(active)return;
-    clearAlert();items.replaceChildren();
+    clearAlert();closeResults();
     try{
-      if(!targets.length)throw Error('请先从课表添加目标。');
+      if(!targets.length)throw Error('请先搜索并添加目标班级。');
       const seconds=$('#seconds').valueAsNumber;
       if(!Number.isSafeInteger(seconds)||seconds<1||seconds>2147483)throw Error('查询间隔请填写正整数秒。');
       const date=$('#date'), start=preview||!date.value?Date.now():new Date(date.value).getTime();

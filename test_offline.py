@@ -12,7 +12,7 @@ MOCK = '''<title>教学班模拟</title>
 <div><input id="kcxx"><input id="skls"><span id="doSearch">查询</span></div>
 <div id="dataView_processing" style="display:none">加载中</div>
 <table id="dataView_wrapper"><tr><td><table id="dataView" class="display dataTable"><thead><tr>HEADINGS</tr></thead><tbody></tbody></table></td></tr></table>
-<div id="dataView_paginate"><a id="dataView_first">首页</a><a class="paginate_active">1</a><a id="dataView_next">下一页</a></div>
+<div id="dataView_paginate"><a id="dataView_first">首页</a><a id="dataView_previous">上一页</a><a class="paginate_active">1</a><a id="dataView_next">下一页</a></div>
 <div id="receipt" role="alert"></div>
 <script>
 const all=[
@@ -25,7 +25,7 @@ const all=[
 const $=s=>document.querySelector(s);
 let page=1,delay=80,freeze=false,pause=false,submit='retry',dup=false,reject=false,seq=0;
 function render(){
- const data=all.filter(r=>r[0].includes($('#kcxx').value)&&r[3].includes($('#skls').value));
+ const data=all.filter(r=>(r[0]+r[1]).includes($('#kcxx').value)&&r[3].includes($('#skls').value));
  let rows=data.slice((page-1)*2,page*2);
  if(dup&&rows.length)rows.push(rows[0]);
  const tbody=$('#dataView tbody');tbody.replaceChildren();
@@ -71,6 +71,7 @@ function refresh(what){
  $('#dataView_processing').style.display='block';setTimeout(render,delay);
 }
 $('#doSearch').onclick=()=>{page=1;refresh('query')};
+$('#dataView_previous').onclick=()=>{page--;refresh('previous')};
 $('#dataView_next').onclick=()=>{page++;refresh('next')};
 $('#dataView_first').onclick=()=>{page=1;refresh('first')};
 render();
@@ -230,10 +231,56 @@ def run(p):
     f('''const elem=document.createElement('input');elem.type='button';elem.value='查询';elem.onclick=document.querySelector('#doSearch').onclick;document.querySelector('#doSearch').replaceWith(elem)''')
     click('#preview');step(1100)
     check('cross-grade input query',len(events())==1 and '搜索结果' in cards())
+    def lookup(keyword='',teacher='',enter=False):
+        lo('#keyword').fill(keyword);lo('#teacher').fill(teacher)
+        if enter:lo('#teacher').press('Enter')
+        else:click('#search')
+        step(900)
+    def results():return lo('#items').inner_text()
+    def hint():return lo('#feedback').inner_text()
+    fresh();click('#search')
+    check('blank input',not events() and '请输入' in hint())
+    click('#auto')
+    lookup('示范课甲','甲老师',True)
+    check('search by name and teacher',len(events())==1 and events()[0][1]=='示范课甲' and events()[0][3]=='甲老师' and 'DEMO101' in results())
+    check('search only when auto checked',not selected() and '2 条' in hint())
+    click('#items button:first-child')
+    check('search adds matching class',lo('article').count()==1 and '模拟合班01' in cards() and lo('#items button:first-child').is_disabled())
+    click('#nextPage');step(900)
+    check('manual search next','第 2 页' in hint() and '模拟合班03' in results())
+    click('#items button:first-child');click('#backPage');step(900)
+    check('manual search previous','第 1 页' in hint() and lo('article').count()==2 and lo('#items button:first-child').is_disabled())
+    lookup('DEMO202')
+    check('number from other page','示范课乙' in results() and events()[-1][3]=='')
+    click('#items button:first-child')
+    lookup('','丙老师')
+    check('teacher only',lo('#items button').count()==1 and '示范课丙' in results() and events()[-1][1]=='')
+    click('#items button:first-child')
+    check('same and different classes',lo('article').count()==4 and not selected())
+    lookup('示范课甲','不匹配')
+    check('empty result keeps targets','未查到课程' in hint() and not lo('#items button').count() and lo('article').count()==4)
+    click('#preview');step(6900)
+    check('monitor can recover after manual empty search',not selected() and '预览完成' in lo('summary').inner_text() and cards().count('搜索结果第')==4)
+    fresh();lookup('示范课');click('#items button:first-child');click('#items button:nth-child(2)')
+    check('multi add from same result',lo('article').count()==2 and not selected())
+    lo('#keyword').fill('新搜索')
+    check('typing clears stale rows',not lo('#items button').count() and lo('article').count()==2)
+    f('delay=2700');click('#search');step(220)
+    check('search lock',lo('#run').is_disabled() and lo('#search').is_disabled() and lo('#cancelSearch').is_visible())
+    click('#cancelSearch');step(3000)
+    check('cancel and ignore late result',not lo('#items button').count() and not lo('#search').is_disabled() and '取消搜索' in info())
+    fresh();lookup('DEMO101');f('page=2;render()');click('#items button:first-child')
+    check('manual table change cannot add stale result',not lo('article').count() and '切换' in hint())
+    fresh();lo('#scope').select_option('getXxxk');lo('#keyword').fill('DEMO202');click('#search');step(4100)
+    check('search in other category','选修选课' in hint() and '示范课乙' in results())
+    click('#items button:first-child');click('#preview');step(1200)
+    check('new target preview',not selected() and '预览完成' in lo('summary').inner_text() and '余量 5' in cards())
+    fresh();lookup('DEMO202','乙老师');click('#items button:first-child');start('retry');step(5000)
+    check('newly searched target retry',selected()==['DEMO20201']*2 and '所有课程' in info())
     page.goto(DEMO)
     page.evaluate("Object.defineProperty(navigator,'clipboard',{value:{writeText:s=>window.copiedScript=s}})")
     click('#copy');check('copy source identical',page.evaluate('window.copiedScript')==SCRIPT)
-    click('#pick');click('#items button:first-child');click('#dataView_next');click('#pick');click('#items button:first-child')
+    lookup('大学物理','王老师');click('#items button:first-child');lookup('ENG02');click('#items button:first-child')
     lo('#seconds').fill('1');click('#auto');click('#run');step(550);click('#release');step(7600)
     check('offline demo retry and success',page.evaluate('clicks===3&&done.size===2'))
     check('no uncaught errors',not errs)
