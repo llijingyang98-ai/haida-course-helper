@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>海大选课助手 · 离线演练</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6f6;color:#192f40;font:15px/1.7 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:1160px;margin:5vh 376px 30px max(3vw,22px)}
+h1{font-size:30px;line-height:1.2}p{color:#446171}
+small{color:#075d56;font-weight:bold;letter-spacing:.1em}
+section{padding:20px;background:white;border:1px solid #dfe7e7;border-radius:16px;overflow:auto;margin:18px 0}
+table{width:100%;border-collapse:collapse;white-space:nowrap;text-align:left}th,td{padding:12px 10px;border-bottom:1px solid #e8eeee}
+th{color:#607580;font-size:13px}button{font:inherit;cursor:pointer;color:#fff;background:#095e62;border:0;border-radius:7px;padding:6px 12px}
+footer button{margin:5px 4px 5px 0}#log{padding:16px;background:#d9f1e9;border-radius:12px}li{margin:7px 0}
+@media(max-width:960px){main{margin:118px 16px 24px}h1{font-size:24px}}
+</style>
+<main>
+<small>本地演示　/　虚构课程</small>
+<h1>先在这里试一次选课</h1>
+<p>右侧是脚本面板。本页已禁止联网，所有按钮只操作下方的模拟课表。点击面板标题可收起。</p>
+<ol>
+<li>点「从课表添加」，选王老师的大学物理，再点「预览」。</li>
+<li>点「开始」，然后在下方点「模拟有人退课」。观察面板提示。</li>
+<li>想试自动点击，先「重置」，勾选「自动点击一次」，再重复上一步。这里的模拟点击不会提交到学校。</li>
+</ol>
+<section>
+<table><thead><tr><th>课程名称</th><th>教师</th><th>教学班号</th><th>上课时间</th><th>余量</th><th>操作</th></tr></thead><tbody>
+<tr><td>大学物理</td><td>王老师</td><td>P01</td><td>周三 1–2 节</td><td id="left">0</td><td><button>选课</button></td></tr>
+<tr><td>大学物理</td><td>李老师</td><td>P02</td><td>周五 3–4 节</td><td>3</td><td><button>选课</button></td></tr>
+<tr><td>大学英语</td><td>张老师</td><td>E03</td><td>周一 5–6 节</td><td>1</td><td><button>选课</button></td></tr>
+</tbody></table>
+</section>
+<footer><button id="release">模拟有人退课</button> <button id="find">查询</button> <button id="reset">重置</button></footer>
+<p id="log" aria-live="polite">尚未点击任何模拟选课按钮。</p>
+<hr style="border:0;border-top:1px solid #d5e1df">
+<p><button id="copy">复制油猴脚本</button>　<span id="copied" aria-live="polite">也可直接使用 haida.user.js 文件。</span></p>
+<p>油猴 → 添加新脚本 → 全选替换模板 → Ctrl + S 保存。刷新海大教务主页，进入学生选课中心。真实选课请以「选课结果」为准。</p>
+</main>
+<script>
+const one=s=>document.querySelector(s);
+let clicks=0, queries=0;
+one('#copy').onclick=async()=>{
+ const source=/* SOURCE_JS */;
+ try{
+   await navigator.clipboard.writeText(source);
+   one('#copied').textContent='已复制。请在油猴新建脚本后粘贴。';
+ }catch{
+   one('#copied').textContent='请在下方按 Ctrl + C 复制。';
+   const box=document.createElement('textarea');
+   box.value=source;box.readOnly=true;box.style.width='100%';
+   one('#copied').append(box);box.focus();box.select();
+ }
+};
+one('#release').onclick=()=>{one('#left').textContent='1';one('#log').textContent='P01 现有 1 个空位。'};
+one('#find').onclick=()=>one('#log').textContent='模拟查询 '+(++queries)+' 次';
+one('#reset').onclick=()=>location.reload();
+for(const b of document.querySelectorAll('tbody button'))b.onclick=()=>{
+  const tr=b.closest('tr');
+  one('#log').textContent='模拟点击 '+(++clicks)+' 次 · '+tr.cells[2].textContent+(Number(tr.cells[4].textContent)>0?' 有余量':' 满员');
+};
+</script>
+<script>
+/* LOCAL_DEMO */
+</script>
+</html>
