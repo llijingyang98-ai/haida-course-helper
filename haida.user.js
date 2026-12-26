@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         海大选课助手
 // @namespace    local.hainanu.course
-// @version      2.1.0
-// @description  输入课程名称或编号、教师查课，加入跨页监控队列，按班核验余量和选课回执
+// @version      2.2.0
+// @description  按名称、编号或老师搜索，排序后逐门选课，核对学校回执，也可只查余量
 // @match        https://jxgl.hainanu.edu.cn/jsxsd/framework/*
 // @match        https://jxgl.hainanu.edu.cn/jsxsd/xsxk/*
 // @match        https://jxgl.hainanu.edu.cn/jsxsd/xsxkkc/*
@@ -64,7 +64,7 @@
   ui.innerHTML=`
   <style>
     *{box-sizing:border-box}
-    details{width:min(362px,95vw);color:#183747;background:#fff;box-shadow:0 4px 30px #0123;border:1px solid #dbe8e7;
+    details{width:min(382px,95vw);color:#183747;background:#fff;box-shadow:0 4px 30px #0123;border:1px solid #dbe8e7;
       font:14px/1.55 system-ui,"Microsoft YaHei",sans-serif;border-radius:14px;overflow:hidden;text-align:left}
     details:not([open]){width:auto}summary{background:#075859;color:white;font-weight:650;cursor:pointer;padding:12px 14px}
     main{padding:12px 14px;max-height:calc(100vh - 98px);overflow:auto;overscroll-behavior:contain}
@@ -101,10 +101,55 @@
     #items .add{float:right;border-radius:9px;background:#e3f3ef;font-size:12px;padding:2px 6px;margin-left:4px}
     input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid #17817e;outline-offset:1px}
     #items button:disabled{opacity:.72}
+    #manage{padding:1px 0 5px}
+    #queue{max-height:min(250px,34vh);scrollbar-gutter:stable}
+    #queue:empty{display:none}
+    #queue article .line{display:grid;grid-template-columns:minmax(0,1fr) auto}
+    #queue article{padding:7px 8px;margin:6px 0}
+    #queue article strong{max-width:none;line-height:1.55}
+    #queue article button{min-height:26px;min-width:26px;padding:2px 6px}
+    #queue article[data-current=yes]{outline:2px solid #0b806d;outline-offset:-2px}
+    #queue article small{font-size:12px}
+    #queue article small:last-child{font-weight:600;margin-top:2px}
+    #queueActions{display:flex;gap:7px;margin:8px 0 5px}
+    #batch,#batchYes{background:#06675d;color:white;flex:1;min-height:37px}
+    #more{color:#075859;border:1px dashed #83b7ac;background:#f5fcfa}
+    #toQueue{font-weight:700;color:#075859}
+    #how{margin:6px 0 0}
+    #review{border-radius:10px;background:#eef8f4;padding:10px;margin-bottom:8px}
+    #review h3{font-size:15px;margin:0 0 4px}
+    #review p{margin:5px 0;font-size:13px}
+    #review .line{margin-top:9px}
+    #reviewTotal{color:#075859;font-weight:650}
+    #review label{margin:6px 0 0;color:#35575d;font-size:12px}
+    #progress{font-size:12px;color:#075859;font-weight:650}
+    #run[data-submit=yes]{background:#075859;color:#fff}
+    #run[data-submit=no]{background:#dcefeb;color:#105f56}
+    #modeHint{padding-left:1px}
+    #stop:enabled{padding-left:15px;padding-right:15px}
+    #events{overflow-wrap:anywhere}
+    #events small:first-child{color:#245957}
+    #running{display:flex;position:sticky;top:-12px;z-index:2;background:#fff;align-items:center;justify-content:space-between;padding:5px 0 8px;gap:7px}
+    #running button{color:#88271f;background:#ffede8;flex-shrink:0}
+    main[data-review=yes] #queue{max-height:min(270px,38vh)}
+    main[data-review=yes] #queue article button{display:none}
+    main[data-review=yes] #queue article strong{max-width:none}
+    #queueActions button,#actions button{white-space:nowrap}
+    #browse .line{flex-wrap:wrap}
+    #items button:focus-visible{outline-offset:-2px}
+    @media(max-width:370px){#queueActions button{font-size:13px}#queue article .line{display:flex}#queue article strong{font-size:12px}}
     .sep{border-top:1px solid #dfebeb;margin:9px 0}
   </style>
-  <details open><summary>海大选课助手 · 2.1.0</summary>
+  <details open><summary>海大选课助手 · 2.2.0</summary>
   <main>
+    <div id="running" hidden><b id="progress"></b><button id="pause">停止</button></div>
+    <section id="review" hidden aria-label="核对选课顺序">
+      <h3>核对选课顺序</h3>
+      <div id="reviewTotal"></div>
+      <p>确认后会在学校系统实际选课。按下方顺序逐门处理，上一门成功或已选后立即查下一门。同编号只选一个班。</p>
+      <small id="reviewNote"></small>
+      <div class="line"><button id="backEdit">返回修改</button><button id="batchYes">确认并开始选课</button></div>
+    </section>
     <section id="lookup" aria-label="搜索课程">
       <label for="keyword">课程名称或编号</label>
       <input id="keyword" type="search" autocomplete="off" placeholder="输入课程名称或编号，按回车搜索">
@@ -120,19 +165,24 @@
     </section>
     <section id="browse" hidden>
       <div id="items"></div>
-      <div class="line"><button id="backPage">上一页</button><button id="nextPage">下一页</button><button id="hideResults">收起结果</button></div>
+      <div class="line"><button id="backPage">上一页</button><button id="nextPage">下一页</button><button id="toQueue" hidden>查看队列</button><button id="hideResults">收起结果</button></div>
     </section>
-    <div class="line"><button id="pick">从课表添加</button><b id="count">0 个目标</b><button id="clear">清空</button></div>
+    <div class="line" id="manage"><button id="pick">从课表添加</button><b id="count">0 个目标</b><button id="clear">清空</button></div>
     <div id="queue"></div>
-    <small id="how">在不同页或栏目逐个添加。相同课程编号的班级互为备选，不同课程分别选。刷新页面会清空队列。</small>
-    <div class="sep"></div>
-    <div class="line"><label>查询间隔 <input id="seconds" type="number" min="1" step="1" value="5" required> 秒</label><button id="preview">只查一轮</button></div>
-    <small id="intervalNote">全队列依次查询，翻页也按间隔等待。</small>
-    <label>开始时间（留空立即）<input id="date" type="datetime-local" step="1"></label>
-    <label id="autoLabel"><input type="checkbox" id="auto">自动选课，明确失败后重试</label>
-    <small>未勾选只提醒。自动模式把明确的选课提示显示在下方。确认框、验证码和结果不明时请手动处理。</small>
-    <div class="line" id="actions"><button id="run">开始监控</button><button id="stop" disabled>停止</button></div>
-    <output aria-live="polite">搜索后点击班级加入监控。只查一轮不会提交选课。</output>
+    <div id="queueActions" hidden>
+      <button id="more">＋ 继续加课</button><button id="batch">按顺序选课</button>
+    </div>
+    <small id="how">用 ↑ ↓ 排序，同编号互为备选。刷新会清空队列。</small>
+    <section id="settings">
+      <div class="sep"></div>
+      <div class="line"><label>查询间隔 <input id="seconds" type="number" min="1" step="1" value="5" required> 秒</label><button id="preview">只查一轮</button></div>
+      <small id="intervalNote">只查一轮不提交。顺序选课成功即继续，重试按间隔等待。</small>
+      <label>开始时间（留空立即）<input id="date" type="datetime-local" step="1"></label>
+      <label id="autoLabel"><input type="checkbox" id="auto">监控时自动选课，明确失败后重试</label>
+      <small id="modeHint"></small>
+      <div class="line" id="actions"><button id="run">开始提醒监控</button><button id="stop" disabled>停止</button></div>
+    </section>
+    <output aria-live="polite">搜索后点班级加入队列，再点「按顺序选课」。</output>
     <div id="events"></div>
   </main></details>`;
   const $=s=>ui.querySelector(s), summary=$('summary'), items=$('#items'), queue=$('#queue');
@@ -199,7 +249,7 @@
   }
   const same=(target,row)=>target.identity===row.identity&&(!target.ref||target.ref===row.ref||row.chosen);
   const targets=[];
-  let searchPage=null;
+  let searchPage=null, reviewing=false;
   function searchHint(s,error=false){
     $('#feedback').textContent=s;
     $('#feedback').dataset.error=error?'yes':'no';
@@ -238,25 +288,127 @@
     const log=$('#events');log.prepend(node('small',clock()+'  '+s));
     while(log.children.length>4)log.lastChild.remove();
   }
+  function updateMode(){
+    const automatic=$('#auto').checked;
+    $('#run').textContent=automatic?'开始自动选课':'开始提醒监控';
+    $('#run').dataset.submit=automatic?'yes':'no';
+    $('#modeHint').textContent=automatic
+      ?'将轮流检查所有目标，有余量时实际提交。若要严格按序，请用「按顺序选课」。'
+      :'提醒监控只提示余量。直接选课请用「按顺序选课」，或勾选上方自动选课。';
+    $('#batch').textContent='按顺序选课';
+  }
+  function moveTarget(t,delta){
+    if(active||reviewing)return;
+    const i=targets.indexOf(t),next=i+delta;
+    if(i<0||next<0||next>=targets.length)return;
+    targets.splice(i,1);targets.splice(next,0,t);
+    display();queue.children[next]?.scrollIntoView({block:'nearest'});
+    status('已移动到第 '+(next+1)+' 项。','已排序');
+  }
+  function showQueue(){
+    if(active||reviewing)return;
+    closeResults();display();
+    $('#manage').scrollIntoView({block:'start'});
+    $('#batch').focus({preventScroll:true});
+  }
+  $('#auto').onchange=updateMode;
+  $('#toQueue').onclick=showQueue;
+  $('#more').onclick=()=>{
+    if(active||reviewing)return;
+    clearAlert();closeResults();$('#keyword').value='';$('#teacher').value='';
+    $('main').scrollTop=0;$('#keyword').focus();
+    searchHint('已保留 '+targets.length+' 个目标。输入下一门课，栏目可切换。');
+    status('已保留现有队列，搜索下一门课即可。','继续加课');
+  };
+  const pendingTargets=()=>targets.filter(t=>!t.done&&!t.review);
+  function settings(preview,automatic){
+    if(!targets.length)throw Error('请先搜索并添加目标班级。');
+    const seconds=$('#seconds').valueAsNumber;
+    if(!Number.isSafeInteger(seconds)||seconds<1||seconds>2147483)throw Error('查询间隔请填写正整数秒。');
+    const date=$('#date'), start=preview||!date.value?Date.now():new Date(date.value).getTime();
+    if(!preview&&(!date.validity.valid||!Number.isFinite(start)||start<Date.now()-60000))throw Error('请填写有效时间，或清空时间立即开始。');
+    if(!pendingTargets().length)throw Error('已无待查目标。请核对结果后移除或重新添加。');
+    if(automatic&&pendingTargets().some(t=>targets.some(x=>x!==t&&x.code===t.code&&(x.review||x.done))))
+      throw Error('同编号已有已选或待核对的班级，请先核对学校结果并移除旧目标。');
+    return {seconds,start};
+  }
+  $('#batch').onclick=()=>{
+    if(active||reviewing)return;
+    try{
+      const {seconds}=settings(false,true);
+      if(targets.some(t=>t.review))throw Error('队列中有待核对项目，请查看学校结果并移除待核对项。');
+      const todo=pendingTargets(),groups=[...new Set(todo.map(t=>t.code))];
+      const startText=$('#date').value?$('#date').value.replace('T',' ')+' 开始':'立即开始';
+      $('#reviewTotal').textContent=groups.length+' 门课 · '+todo.length+' 个待选班级 · '+startText;
+      $('#reviewNote').textContent='满员或明确失败时，按 '+seconds+' 秒间隔复查。条件不符或结果不明时暂停。学校弹窗请手动确认。';
+      clearAlert();closeResults();reviewing=true;display();queue.scrollTop=0;$('main').scrollTop=0;
+      $('#backEdit').focus({preventScroll:true});
+    }catch(e){status(e.message,'请检查');$('output').scrollIntoView({block:'nearest'})}
+  };
+  $('#backEdit').onclick=()=>{
+    if(active||!reviewing)return;
+    reviewing=false;display();showQueue();status('继续编辑队列，未提交。','已返回');
+  };
+  $('#batchYes').onclick=()=>{
+    if(!reviewing||active)return;
+    reviewing=false;display();start(false,true);
+  };
+  $('#pause').onclick=()=>$('#stop').click();
+  function focusTarget(run,t){
+    run.focus=t;
+    const i=targets.indexOf(t);
+    const title=run.preview?'预览':run.batch?'顺序选课':run.auto?'自动选课':'提醒监控';
+    $('#progress').textContent=title+' · 第 '+(i+1)+' / '+targets.length+' 项';
+    display();queue.children[i]?.scrollIntoView({block:'nearest'});
+  }
+  function describeRun(run){
+    if(run.search)return;
+    const h=run.preview?'只查一轮，未提交':run.batch?'按序确认上一门后再继续':run.auto?'自动选课已开启':'仅提醒模式';
+    $('#progress').textContent=h;note(h);
+    $('main').scrollTop=0;queue.scrollTop=0;
+  }
   function display(){
     $('#count').textContent=targets.length+' 个目标';
+    const live=!!active&&!active.search;
+    const editable=!active&&!reviewing;
+    $('#review').hidden=!reviewing;
+    $('main').dataset.review=reviewing?'yes':'no';
+    $('#settings').hidden=live||reviewing;
+    $('#how').hidden=live||reviewing;
+    $('#running').hidden=!live;
+    $('#manage').hidden=reviewing||live;
+    $('#more').disabled=!editable;
+    $('#queueActions').hidden=!targets.length||!editable;
+    $('#batch').disabled=!editable||!targets.some(t=>!t.done&&!t.review);
+    $('#toQueue').hidden=!targets.length||!editable;
+    $('#toQueue').textContent='队列 '+targets.length;
+    $('output').hidden=reviewing;
+    if(reviewing)summary.textContent='海大选课助手 · 等待确认';
+    $('#events').hidden=reviewing;
+    updateMode();
     $('#clear').disabled=!targets.length||!!active;
     for(const id of ['pick','preview','run','auto','date','seconds'])$('#'+id).disabled=!!active;
     $('#stop').disabled=!active;
     for(const id of ['keyword','teacher','scope','search'])$('#'+id).disabled=!!active;
     $('#cancelSearch').hidden=!active?.search;
-    $('#lookup').hidden=!!active&&!active.search;
+    $('#lookup').hidden=live||reviewing;
     targetButtons();
     queue.replaceChildren();
     targets.forEach((t,i)=>{
       const card=node('article','');card.dataset.tone=t.tone;
+      card.dataset.current=active?.focus===t?'yes':'no';
       const line=node('div','');line.className='line';
       const tools=node('div','');
-      const up=node('button','↑'),del=node('button','移除');
-      up.title='提高优先级';up.disabled=!!active||i===0;del.disabled=!!active;
-      up.onclick=()=>{if(!active){targets.splice(i,1);targets.splice(i-1,0,t);display()}};
-      del.onclick=()=>{if(!active){targets.splice(i,1);display();status('已移除助手内的目标，校方选课不受影响。','待机')}};
-      tools.append(up,del);line.append(node('strong',(i+1)+'. '+t.label),tools);
+      const up=node('button','↑'),down=node('button','↓'),del=node('button','移除');
+      up.title='上移';down.title='下移';
+      up.setAttribute('aria-label','上移第 '+(i+1)+' 项');down.setAttribute('aria-label','下移第 '+(i+1)+' 项');
+      up.disabled=!editable||i===0;down.disabled=!editable||i===targets.length-1;del.disabled=!editable;
+      up.onclick=()=>moveTarget(t,-1);down.onclick=()=>moveTarget(t,1);
+      del.onclick=()=>{if(!active&&!reviewing){
+        targets.splice(i,1);if(!targets.length)$('#auto').checked=false;
+        display();status('已移除助手内的目标，校方选课不受影响。','待机')
+      }};
+      tools.append(up,down,del);line.append(node('strong',(i+1)+'. '+t.label),tools);
       card.append(line,node('small',[tabs.get(t.kind),t.code,t.detail].filter(Boolean).join(' · ')),
         node('small',t.state+(t.attempts?' · 已尝试 '+t.attempts+' 次':'')));
       queue.append(card);
@@ -266,7 +418,7 @@
     t.state=state+' · '+clock();t.tone=tone;display();
   }
   function add(r){
-    if(active)return;
+    if(active||reviewing)return;
     if(!r.tr.isConnected||!docs(root).includes(r.d)||busy(r.d))throw Error('学校列表已切换，请重新搜索。');
     const now=read(r.d).filter(x=>same(r,x));
     if(now.length!==1)throw Error('未能唯一匹配，请重新查询后添加。');
@@ -277,7 +429,7 @@
     if(!searchPage)closeResults();
     display();queue.scrollTop=queue.scrollHeight;
     if(searchPage)searchHint('已加入 '+label+' · 可继续添加其他班级。');
-    status('已加入 '+label+'。可继续翻页添加，或点“只查一轮”。','待机');
+    status('已加入 '+label+'。可继续加课，或点「按顺序选课」核对后提交。','待机');
   }
   function showChoices(rows,source=null){
     closeResults(false);
@@ -322,7 +474,7 @@
       throw Error('学校查询条件已改变，请重新搜索。');
   }
   async function findClasses(direction=0){
-    if(active)return;
+    if(active||reviewing)return;
     const prior=searchPage;
     const word=norm($('#keyword').value), teacher=norm($('#teacher').value);
     if(!word&&!teacher){
@@ -380,7 +532,7 @@
     });
   }
   $('#pick').onclick=()=>{
-    if(active)return;
+    if(active||reviewing)return;
     clearAlert();
     if(items.childElementCount&&!searchPage){closeResults();status('已收起候选列表。','待机');return}
     try{
@@ -394,12 +546,12 @@
   };
 
   $('#clear').onclick=()=>{
-    if(active)return;
+    if(active||reviewing)return;
     targets.length=0;closeResults();$('#events').replaceChildren();clearAlert();
     $('#auto').checked=false;display();status('助手队列已清空。','待机');
   };
-  const modals='dialog[open],[aria-modal=true],.layui-layer-dialog,.layui-layer-iframe,.layui-layer-page,.layui-layer-msg,.sweet-alert,.messager-window';
-  const messages='.layui-layer-content,.layui-layer-msg,[role=alert]:not(tbody),[role=status]:not(#dataView_info),.toast,.messager-body,.alert,.layui-layer-dialog,.layui-layer-page,dialog[open],.sweet-alert';
+  const modals='.ui-dialog,.art-dialog,.aui_dialog,.jbox,.layui-layer-tips,dialog[open],[aria-modal=true],.layui-layer-dialog,.layui-layer-iframe,.layui-layer-page,.layui-layer-msg,.sweet-alert,.messager-window';
+  const messages='.ui-dialog-content,.aui_content,.jbox-content,.layui-layer-content,.layui-layer-msg,[role=alert]:not(tbody),[role=status]:not(#dataView_info),.toast,.messager-body,.alert,.layui-layer-dialog,.layui-layer-page,dialog[open],.sweet-alert';
   const uniqueDocs=()=>[...new Set([document,...docs(root)])];
   const listOfMessages=()=>uniqueDocs().flatMap(d=>many(d,messages)).filter(e=>!e.closest('table#dataView')&&text(e).length<500);
   const blocked=()=>uniqueDocs().some(d=>many(d,modals).length>0);
@@ -408,10 +560,11 @@
   const invalid=/时间冲突|与已选.*冲突|学分.*(超过|上限|超出)|超过.*学分|不符合|不允许|没有权限|无权限|无资格|不在选课时间|选课已结束|已结束选课|禁止选课|不满足|先修课|资格不足/;
   const already=/不能重复选课|重复选择同一课程|已选该门课程|已选此门课程|该门课程已选|本课程已选|已经选修过|已选中该(门)?课程|您已选过|你已选过|已选过该(门)?课|已经选过|已经选了|该课程已选|已选择了该课程|此课程已选/;
   const failed=/选课失败|未选上|未选中该课|未选课成功|选课未成功|提交失败|操作失败|选课不成功|课程已满|容量已满|人数已满|名额已满|已选满|余量不足|容量不足|没有剩余名额|无剩余名额|系统繁忙|服务器繁忙|系统忙[，,！!。]?请/;
-  const success=/选课成功|选课操作成功|成功选课|选择课程成功|成功选中|已成功选择|^操作成功[!！。]?$/;
+  const success=/选课成功|选课操作成功|成功选课|选择课程成功|成功选中|已成功选择|选课已成功|已成功选课|^操作成功[!！。]?$/;
   function classify(s){
     s=clean(s);
     if(!s)return '';
+    if(/退课|退选|取消选课|换课|调课|选课成功率|选课成功后|如果|若选课|待审核|等候审核|会话已过期|登录已失效/.test(s))return 'manual';
     if(needsHuman.test(s)||/是否|确定要|请确认|确认选课|正在提交|正在处理|正在选课|处理中|加载中|请稍候/.test(s))return 'manual';
     if(/网络|响应超时|请求超时|未知错误|结果不明|请核实|稍后查看选课结果|请查看选课结果|重复提交|登录|限流|访问限制|取消选课|已取消|请勿重复/.test(s))return 'manual';
     if(invalid.test(s))return 'invalid';
@@ -428,8 +581,12 @@
     if(run?.pending){
       reviewCourse(run.pending,'结果待核对，核实后移除或重新添加');
     }
-    if(mode==='需检查'||mode==='已完成')$('details').open=true;
+    if(mode==='需检查'||mode==='已完成'||mode==='预览完成')$('details').open=true;
+    if(run?.auto)$('#auto').checked=false;
     display();status(message,mode);
+    if(run&&!run.search&&$('details').open){
+      $('output').scrollIntoView({block:'nearest'});
+    }
   }
   const aborted=new Error('已停止');
   function check(run){
@@ -552,11 +709,11 @@
       throw Error(description+'未收到新表格，已停止，防止用旧余量选课。');
     }finally{observer.disconnect()}
   }
-  async function locate(run,t){
+  async function locate(run,t,byCode=false){
     const d=await switchTo(run,t);
     await pace(run,'查询 '+t.label);ensureList(run,d);
     const fields=searchFields(d);
-    const teacher=fields.teacher&&!/[,，、;；\n]/.test(t.teacher)?t.teacher:'';
+    const teacher=!byCode&&fields.teacher&&!/[,，、;；\n]/.test(t.teacher)?t.teacher:'';
     setField(fields.code,t.code);setField(fields.teacher,teacher);
     if(!await redraw(run,d,fields.button,'精准查询'))return {retry:true};
     let previous=0, restarted=false;
@@ -564,8 +721,12 @@
       ensureList(run,d);
       const page=pageNumber(d);
       if(page<=previous)throw Error('分页没有正常前进，已暂停。');
+      checkSearchValues(d,t.code,teacher);
       const rows=read(d);
       const matches=rows.filter(r=>same(t,r));
+      if(!matches.length&&rows.some(r=>r.identity===t.identity)){
+        throw Error('学校的班级操作标识已变化。请移除该目标并重新搜索，以免选错。');
+      }
       if(matches.length>1)throw Error('存在多个相同班级，无法安全区分。');
       if(matches.length===1){
         if(!t.ref&&many(d,'#dataView_paginate a').some(a=>/^\d+$/.test(text(a))&&+text(a)>1))
@@ -581,7 +742,13 @@
         continue;
       }
       const next=d.querySelector('#dataView_next');
-      if(!enabled(next)||!rows.length)return {miss:true};
+      if(!enabled(next)||!rows.length){
+        if(teacher){
+          note(t.label+' · 教师条件未匹配，改用编号复查原班');
+          return locate(run,t,true);
+        }
+        return {miss:true};
+      }
       previous=page;
       await pace(run,'查找 '+t.label+' · 第 '+(page+1)+' 页');ensureList(run,d);
       if(!await redraw(run,d,next,'下一页'))return {retry:true};
@@ -621,6 +788,7 @@
     if(rows.length!==1||!rows[0].ready||rows[0].action!==hit.action||!hit.action.isConnected||blocked()||busy(d))
       throw Error('班级、按钮或页面状态已变化，本次未点击。');
     if(!t.code||!t.name||(!t.ref&&!t.teacher))throw Error('无法确认目标班级，停止提交。');
+    if(clean(text(hit.action))!=='选课'||hit.action.closest('tr')!==hit.tr)throw Error('当前按钮不是目标班的选课操作。');
     const before=new Map(listOfMessages().map(e=>[e,text(e)]));
     const receipts=new Set(), observers=[], restore=[];
     function sample(){
@@ -645,8 +813,10 @@
       for(const domain of new Set([d,root,d.defaultView.frameElement?.ownerDocument].filter(Boolean))){
         restore.push(captureReceipt(run,domain,receipts));
       }
+      hit.action.scrollIntoView({block:'nearest',inline:'nearest'});
+      check(run);
       hit.action.click();
-      const until=Date.now()+60000;
+      const until=Date.now()+60000;let slow=false;
       while(Date.now()<until){
         check(run);sample();
         if(receipts.has('manual'))break;
@@ -655,15 +825,20 @@
         }
         const ok=receipts.has('already')||receipts.has('success');
         if(ok&&(receipts.has('retry')||receipts.has('invalid')))break;
-        if(ok){run.pending=null;return receipts.has('already')?'already':'success'}
+        if(ok){run.pending=null;return receipts.has('success')?'success':'already'}
         if(receipts.has('invalid')){run.pending=null;return 'invalid'}
         if(receipts.has('retry')&&!blocked()){
           run.pending=null;
           run.next=Math.max(run.next,Date.now()+run.interval);
           return 'retry';
         }
-        if(blocked()){
-          $('details').open=false;
+        if(!slow&&until-Date.now()<55000){
+          slow=true;
+          status(t.label+' · 已点学校「选课」，等待确认。未收到结果前不会重发。','等待回执');
+        }
+        if(blocked()&&!receipts.has('retry')){
+          if(uniqueDocs().some(doc=>many(doc,modals).some(e=>!e.matches('.layui-layer-msg,.layui-layer-tips'))))
+            $('details').open=false;
           status('请查看学校弹窗。助手不会替你确认或重复提交。','请处理弹窗');
         }
         await wait(run,250);
@@ -685,6 +860,21 @@
     }
     note(t.label+' · '+reason);
   }
+  function deferBusy(run,t){
+    t.errors=(t.errors||0)+1;
+    t.retryAt=Date.now()+Math.max(5000,run.interval)*Math.min(2**Math.min(5,t.errors),32);
+    update(t,'查询繁忙，稍后重试','bad');
+  }
+  async function waitForDialog(run){
+    if(!blocked())return;
+    status('正在等学校关闭提示。如有确认弹窗，请先处理。','等候处理');
+    while(blocked()){await wait(run,180);check(run)}
+    $('details').open=true;
+  }
+  function finished(){
+    const needsReview=targets.some(t=>t.review&&!t.done);
+    finish(needsReview?'剩余目标需要人工核对。':'所有课程均收到成功或已选提示，请核对学校「选课结果」。',needsReview?'需检查':'已完成');
+  }
   async function execute(run){
     while(Date.now()<run.start){
       const ms=run.start-Date.now();
@@ -694,81 +884,92 @@
     let round=0;
     for(;;){
       check(run);
+      const todo=pendingTargets();
+      if(!todo.length){finished();return}
+      const plan=run.batch?todo.filter(t=>t.code===todo[0].code):todo;
       round++;
-      run.phase=run.preview?'只查一轮':'第 '+round+' 轮';
-      for(const t of targets){
-        if(t.done||t.review)continue;
-        if(t.retryAt>Date.now())continue;
+      run.phase=run.preview?'只查一轮':run.batch?'顺序选课':'第 '+round+' 轮';
+      let advanced=false;
+      for(const t of plan){
+        if(t.done||t.review||t.retryAt>Date.now())continue;
+        focusTarget(run,t);
         const result=await locate(run,t);
         check(run);
-        if(result.retry){
-          t.errors=(t.errors||0)+1;t.retryAt=Date.now()+Math.max(5000,run.interval)*Math.min(2**Math.min(5,t.errors),32);
-          update(t,'查询繁忙，稍后重试','bad');continue;
-        }
+        if(result.retry){deferBusy(run,t);continue}
         t.errors=0;t.retryAt=0;
         if(result.miss){
-          update(t,'本次未找到，未提交','bad');continue;
+          update(t,'本次未找到，未提交','bad');
+          note(t.label+' · 未匹配到原班，请核对名称、教师和校方筛选条件。');continue;
         }
         const r=result.r;
         const line=r.state+' · 搜索结果第 '+result.page+' 页';
         update(t,line,r.tone);
         note(t.label+' · '+r.state);
         if(run.preview)continue;
-        if(r.chosen){complete(t,'页面显示已选');continue}
-        if(!r.ready)continue;
+        if(r.chosen){
+          complete(t,'页面显示已选');advanced=true;
+          if(run.batch)break;
+          continue;
+        }
+        if(!r.ready){
+          const why=t.label+' · '+r.state+'，本轮未提交。';
+          status(why,run.phase);
+          if(run.batch&&(r.conflict||/余量不明|暂不可选/.test(r.state))){
+            if(!plan.some(alt=>alt!==t&&!alt.done&&!alt.review&&plan.indexOf(alt)>plan.indexOf(t))){
+              finish(why+'请在教务系统核对后再继续。','需检查');return;
+            }
+          }
+          continue;
+        }
         if(!run.auto){
           alertRow(r);
-          finish('发现余量，未自动提交。请在课表中查看 '+t.label+'。','有余量');
+          finish('发现余量，未自动提交。点「按顺序选课」核对并选课，或启用自动选课。','有余量');
           return;
         }
         const outcome=await submit(run,t,r);
         check(run);
         if(outcome==='retry'){
           update(t,'校方明确返回失败，下轮重试','bad');
-          note(t.label+' · 明确失败，继续监控');
+          note(t.label+' · 明确失败，将先复查目标班');
         }else if(outcome==='invalid'){
           t.review=true;update(t,'条件不符，需核对选课规则','bad');
-        }else if(outcome==='already')reviewCourse(t,'学校提示已选过，请核对具体班级');
-        else complete(t,'学校返回选课成功');
-        if(blocked()){
-          status('请先关闭学校的结果弹窗。其他目标会在关闭后继续。','等候处理');
-          while(blocked()){await wait(run,500);check(run)}
+        }else if(outcome==='already'){
+          reviewCourse(t,'学校提示已选过，请核对具体班级');
+        }else{
+          complete(t,'学校返回选课成功');advanced=true;
         }
+        if(run.batch&&t.review){finish('当前课需要人工核对，未提交下一门。','需检查');return}
+        await waitForDialog(run);
+        if(run.batch&&advanced)break;
       }
       if(run.preview){
         finish('只查一轮已结束，共 '+targets.length+' 个目标。未提交选课。','预览完成');return;
       }
-      const todo=targets.filter(t=>!t.done&&!t.review);
-      if(!todo.length){
-        const pending=targets.some(t=>t.review&&!t.done);
-        finish(pending?'剩余目标需要人工核对。':'所有课程均收到成功或已选提示，请核对学校“选课结果”。',pending?'需检查':'已完成');return;
-      }
-      const earliest=Math.min(...todo.map(t=>t.retryAt||0));
-      while(Date.now()<earliest){
+      if(!pendingTargets().length){finished();return}
+      // The next *different* course can start immediately after a confirmed result.
+      // Never accelerate retries, busy responses, or requests for the current class.
+      if(run.batch&&advanced){run.next=0;continue}
+      const remaining=run.batch?plan.filter(t=>!t.done&&!t.review):pendingTargets();
+      const earliest=Math.min(...remaining.map(t=>t.retryAt||0));
+      while(remaining.length&&Date.now()<earliest){
         status('查询繁忙，正在退避等待。','稍后重试');
         await wait(run,Math.min(earliest-Date.now(),1000));check(run);
       }
       await wait(run,50);
     }
   }
-  function start(preview){
-    if(active)return;
+  function start(preview,batch=false){
+    if(active||reviewing)return;
     clearAlert();closeResults();
     try{
-      if(!targets.length)throw Error('请先搜索并添加目标班级。');
-      const seconds=$('#seconds').valueAsNumber;
-      if(!Number.isSafeInteger(seconds)||seconds<1||seconds>2147483)throw Error('查询间隔请填写正整数秒。');
-      const date=$('#date'), start=preview||!date.value?Date.now():new Date(date.value).getTime();
-      if(!preview&&(!date.validity.valid||!Number.isFinite(start)||start<Date.now()-60000))throw Error('请填写有效时间，或清空时间立即开始。');
-      if(!targets.some(t=>!t.done&&!t.review))throw Error('已无待查目标。请核对结果后移除或重新添加。');
-      if(!preview&&$('#auto').checked&&targets.some(t=>!t.review&&!t.done&&targets.some(x=>x!==t&&x.code===t.code&&(x.review||x.done))))
-        throw Error('同编号已有已选或待核对的班级，请先核对学校结果并移除旧目标。');
+      const auto=!preview&&(batch||$('#auto').checked);
+      const {seconds,start}=settings(preview,auto);
       for(const t of targets){t.errors=0;t.retryAt=0}
       const run={controller:new AbortController(),page:location.href,bound:new WeakSet(),interval:seconds*1000,
-        preview,auto:!preview&&$('#auto').checked,next:0,start,actions:0,phase:'准备查询'};
+        preview,batch,auto,next:0,start,actions:0,phase:'准备查询'};
       active=run;display();
       for(const d of uniqueDocs())guard(run,d);
-      note(preview?'只查一轮，不会提交':run.auto?'自动选课已开启':'仅提醒模式');
+      describeRun(run);
       async function launch(){
         if(!run.auto||!navigator.locks)return execute(run);
         return navigator.locks.request('haida-course-selection-active',{ifAvailable:true},lock=>{
@@ -781,7 +982,7 @@
         if(active!==run||e===aborted)return;
         finish('已停止 · '+e.message+(run.pending?' 请先核对选课结果。':''),'需检查');
       });
-    }catch(e){status(e.message,'请检查')}
+    }catch(e){status(e.message,'请检查');$('output').scrollIntoView({block:'nearest'})}
   }
   $('#preview').onclick=()=>start(true);
   $('#run').onclick=()=>start(false);
