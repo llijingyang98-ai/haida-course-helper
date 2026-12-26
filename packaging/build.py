@@ -39,6 +39,7 @@ def run(cmd, *, cwd=WORK):
     return result
 
 def setup():
+    from manual import quick_start
     assert ('// @version      '+VER+'\n') in JS.read_text('utf-8-sig')
     assert not WORK.is_relative_to(ROOT) and not OUT.is_relative_to(ROOT)
     for folder in [WORK, OUT, FILES, FILES/SCRIPT.parent]:
@@ -46,7 +47,7 @@ def setup():
     shutil.copyfile(JS, FILES/SCRIPT)
     shutil.copyfile(ROOT/'demo.html', FILES/DEMO)
     (FILES/START).write_bytes((HERE/'start.bat').read_text('ascii').strip().replace('\n','\r\n').encode('ascii')+b'\r\n')
-    (FILES/HELP).write_bytes((HERE/'readme.txt').read_text('utf-8-sig').replace('\n','\r\n').encode('utf-8-sig'))
+    (FILES/HELP).write_bytes(quick_start(VER).replace('\n','\r\n').encode('utf-8-sig'))
     shutil.copyfile(FILES/DEMO,WORK/DEMO)
     if not (WORK/GUIDE).exists():
         (WORK/GUIDE).touch()
@@ -67,7 +68,7 @@ def icon():
 def compile_launcher():
     icon()
     common=[CSC,'/nologo','/target:winexe','/platform:anycpu','/optimize+','/debug-','/codepage:65001',
-            '/win32icon:app.ico','/win32manifest:'+str(HERE/'Launcher.manifest'),
+            '/win32icon:app.ico','/win32manifest:'+str(HERE/'Launcher.manifest.xml'),
             '/reference:System.Drawing.dll','/reference:System.Windows.Forms.dll',
             '/resource:'+str(JS)+',haida.user.js']
     run(common+['/out:'+str(FILES/EXE),HERE/'Launcher.cs'])
