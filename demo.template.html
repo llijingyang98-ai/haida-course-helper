@@ -16,14 +16,17 @@ footer button{margin:5px 4px 5px 0}#log{padding:16px;background:#d9f1e9;border-r
 </style>
 <main>
 <small>本地演示　/　虚构课程</small>
-<h1>跨栏目搜索与顺序选课</h1>
+<h1>快速轮查与顺序选课</h1>
 <p>下方为虚构的多栏目课表。页面禁止联网，所有操作只影响模拟数据。</p>
 <ol>
 <li>可点「公选课」或「跨专业选课」切换栏目。也可以选「自动找课」，输入「世界史」，试试跨栏目搜索。</li>
 <li>在「必修选课」中搜索「大学英语」，点击班级，再点「＋ 继续加课」。再选「公选课」，输入「世界史」并添加。</li>
 <li>点「队列」查看列表，用 ↑ ↓ 排序。点「按顺序选课」核对清单后，再确认开始。右侧会逐门显示结果。</li>
+<li>默认开启「快速模式」，查询间隔为 2 秒。点「只查一轮」可以试查两个栏目，不会提交。取消快速模式可对比速度。</li>
+<li>切栏、查询、翻页和选课共用限速，每 10 秒最多 6 次、每分钟最多 24 次。页面提示频繁操作时助手会停止，需手动重新开始。</li>
 <li>体验等待名额时，重置后先搜「大学物理」，教师填「王老师」。添加后继续加课，再添加 ENG02。</li>
 <li>顺序选课会等待物理放出名额。点下方「模拟物理有人退课」，物理首次提交会失败，重试成功后立即处理英语。</li>
+<li>若改用「监控时自动选课」，物理满员时会继续查英语，下一轮再查物理。所有操作只作用于演示数据。</li>
 </ol>
 
 <style>input{padding:7px;border:1px solid #c0cdcc;border-radius:6px;width:120px}#dataView_paginate a,#find{cursor:pointer;color:#09605d;background:#e3f3ef;padding:5px 8px;border-radius:6px}#dataView_paginate .paginate_button_disabled{color:#798d8a;cursor:default}#dataView_paginate .paginate_active{color:white;background:#095e62}#dataView_paginate{margin:15px 0 4px}#dataView_paginate a{margin-right:6px}.hint{font-size:13px}#receipt{background:#fff1bf;padding:3px 8px}#receipt:empty{display:none}</style>

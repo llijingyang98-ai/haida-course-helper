@@ -31,13 +31,14 @@ function render(){
  const tbody=$('#dataView tbody');tbody.replaceChildren();
  for(const r of rows){
   const tr=tbody.insertRow();
-  const course=[r[0],r[1],'学院',r[2],'模拟合班'+r[2],'2',r[3],r[4],'模拟地点','校区','20',r[5],'面授',r[6]||'&nbsp;'];
+  const seats=top.fullList?.includes(r[0])?'0':r[5];
+  const course=[r[0],r[1],'学院',r[2],'模拟合班'+r[2],'2',r[3],r[4],'模拟地点','校区','20',seats,'面授',r[6]||'&nbsp;'];
   for(const value of course)tr.insertCell().innerHTML=value;
   const div=document.createElement('div');tr.insertCell().append(div);
   const b=document.createElement('a');b.textContent='选课';b.href='#example-stable-course-'+r[0]+r[2];div.append(b);
   b.onclick=e=>{
    e.preventDefault();top.events.push(['select',r[0]+r[2],top.Date.now()]);
-   const rtype=top.persistRetries&&top.events.filter(e=>e[0]==='select'&&e[1]===r[0]+r[2]).length>1?'success':submit;
+   const rtype=top.responseMode||(top.persistRetries&&top.events.filter(e=>e[0]==='select'&&e[1]===r[0]+r[2]).length>1?'success':submit);
    setTimeout(()=>{
     const msg=document.createElement('div');msg.className='layui-layer-msg';
     if(rtype==='unknown')return;
@@ -158,14 +159,14 @@ def run(p):
     check('remove target',lo('article').count()==2)
     click('#clear')
     check('clear and disarm',not lo('article').count() and not lo('#auto').is_checked())
-    fresh();add(3);add(4);start();step(11500)
+    fresh();add(3);add(4);start();step(13800)
     check('search pagination',events()[1][0]=='next')
     check('failure retries after requery',selected()==['DEMO10103','DEMO20201','DEMO10103'])
     check('all completed','所有课程' in info() and lo('#stop').is_disabled())
     step(5000);check('no duplicate after completion',len(selected())==3)
     fresh();add(1);add(2);start();step(3500)
     check('full and conflict wait',not selected() and '已满' in cards() and '冲突' in cards())
-    f("all[0][5]='1'");step(6800)
+    f("all[0][5]='1'");step(9800)
     check('opens and retries then skips sibling',selected()==['DEMO10101']*2 and '停止备选' in cards() and lo('#stop').is_disabled())
     fresh();add(4);click('#run');step(750)
     check('default alert only',not selected() and '发现余量' in info())
@@ -259,7 +260,7 @@ def run(p):
     check('same and different classes',lo('article').count()==4 and not selected())
     lo('#scope').select_option('getBxxkxx');lookup('示范课甲','不匹配')
     check('empty result keeps targets','未查到课程' in hint() and not lo('#items button').count() and lo('article').count()==4)
-    click('#preview');step(6900)
+    click('#preview');step(10000)
     check('monitor can recover after manual empty search',not selected() and '预览完成' in lo('summary').inner_text() and cards().count('搜索结果第')==4)
     fresh();lookup('示范课');click('#items button:first-child');click('#items button:nth-child(2)')
     check('multi add from same result',lo('article').count()==2 and not selected())
@@ -319,7 +320,7 @@ def run(p):
     check('stop cancels all retries',len(selected())>=2 and set(selected())=={'DEMO20201'} and events()==after and not lo('#auto').is_checked())
     fresh();add(1);add(4);review();proceed();step(4100)
     check('first course full blocks next',not selected() and set(e[1] for e in events())=={'DEMO101'})
-    f("all[0][5]='2'");step(5100)
+    f("all[0][5]='2'");step(11200)
     check('open seat releases order',selected()==['DEMO10101','DEMO20201'])
     fresh();add(1);add(3);add(4);review()
     check('backups not counted as separate course','2 门课' in lo('#reviewTotal').inner_text() and '3 个待选班级' in lo('#reviewTotal').inner_text())
@@ -496,7 +497,7 @@ def run(p):
     fresh();add_nav()
     scope_search('DEMO202','#publicScope');click('#items button:first-child');continue_adding()
     scope_search('DEMO303','#majorScope');click('#items button:first-child')
-    review();proceed();step(17000)
+    review();proceed();step(26800)
     check('batch crosses new sections only on receipt', '所有课程' in info() and selected()==['DEMO20201','DEMO20201','DEMO30301','DEMO30301'])
     fresh();add_nav()
     menu("appendEntry('新课选课','freshDemo');true");step(350)
@@ -531,11 +532,133 @@ def run(p):
     page.evaluate('window.persistRetries=true');click('#auto');click('#run');step(19800)
     check('automatic monitoring revisits each tab',set(selected())=={'DEMO20201','DEMO30301'} and '所有课程' in info() and lo('#stop').is_disabled())
 
+    # Fast-path checks use only synthetic course rows and virtual time.
+    def timings(op):return [row[2] for row in events() if row[0]==op]
+    def series(op):return [row[1] for row in events() if row[0]==op]
+    def prepare_pair(full=False,standard=False):
+        fresh();add_nav()
+        scope_search('DEMO202','#publicScope');click('#items button:first-child');click('#more')
+        scope_search('DEMO303','#majorScope');click('#items button:first-child')
+        goto_scope('公共选修课')
+        if standard:click('#fast')
+        page.evaluate("window.events=[];window.responseMode='success'")
+        if full:page.evaluate("window.fullList=['DEMO202','DEMO303']")
+    page.goto(CENTER);page.add_script_tag(content=SCRIPT)
+    check('fast default is read only',lo('#fast').is_checked() and lo('#seconds').input_value()=='2' and not lo('#auto').is_checked() and not events())
+    click('#fast')
+    check('standard mode explanation','均按间隔' in lo('#intervalNote').inner_text())
+    rounds={}
+    for standard in (True,False):
+        prepare_pair(True,standard);step(10000);click('#auto');click('#run');step(12300)
+        check('pace controls locked '+str(standard),lo('#fast').is_disabled() and lo('#seconds').is_disabled())
+        click('#pause');at=timings('query');rounds[standard]=at[2]-at[0]
+        check('interleaved query order '+str(standard),series('query')[:4]==['DEMO202','DEMO303']*2 and not selected())
+        check('query clock '+str(standard),all(b-a>=1000 for a,b in zip(at,at[1:])))
+        check('not running after stop '+str(standard),not lo('#fast').is_disabled() and not lo('#auto').is_checked())
+        end=events();step(3000);check('no late switch '+str(standard),events()==end)
+    check('switch inside interval halves round',rounds[True]>=4000 and 2000<=rounds[False]<3000)
+    for ordered in (True,False):
+        prepare_pair();step(10000);lo('#seconds').fill('8')
+        if ordered:click('#batch');click('#batchYes')
+        else:click('#auto');click('#run')
+        step(3900)
+        check('chain successful courses '+str(ordered),selected()==['DEMO20201','DEMO30301'] and '所有课程' in info())
+        check('only one outstanding click '+str(ordered),timings('query')[1]-timings('select')[0]>=400 and len(timings('query'))==2)
+        check('no action on completion '+str(ordered),lo('#stop').is_disabled() and not lo('#auto').is_checked())
+    prepare_pair(True);step(10000);lo('#seconds').fill('3');click('#preview');step(4800)
+    check('preview overlaps only navigation',len(timings('query'))==2 and 3000<=timings('query')[1]-timings('query')[0]<4000 and '预览完成' in lo('summary').inner_text() and not selected())
+    prepare_pair();step(10000);page.evaluate("window.responseMode='always'");lo('#seconds').fill('3');click('#auto');click('#run');step(2400)
+    check('rejection holds both clocks',selected()==['DEMO20201'] and not last_menu())
+    step(2900);click('#pause')
+    check('rejection cooldown before switch',timings('nav')[0]-timings('select')[0]>=3000 and selected()==['DEMO20201','DEMO30301'])
+    prepare_pair();f('reject=true');click('#auto');click('#run');step(3500)
+    check('server busy holds all tabs',not last_menu() and not selected() and len(events())==1)
+    click('#stop')
+    prepare_pair(True);step(10000);click('#auto');click('#run');step(750)
+    check('next section opens inside interval',len(last_menu())==1 and len(timings('query'))==1)
+    click('#pause');checkpoint=events();step(2600)
+    check('cancel after preparing next section',events()==checkpoint and not selected())
+    prepare_pair();step(10000);page.evaluate("window.responseMode='unknown'");click('#auto');click('#run');step(4500)
+    check('pending prevents switch',not last_menu() and selected()==['DEMO20201'])
+    click('#pause');step(500);check('unfinished not retried','待核对' in cards() and len(selected())==1)
+    prepare_pair();step(10000);page.evaluate("window.responseMode='rate'");click('#auto');click('#run');step(4300)
+    check('rate limit halts both lanes',not last_menu() and selected()==['DEMO20201'] and lo('#stop').is_disabled())
+
+    fresh();add(1);add(2);f("all[1][6]=''");click('#batch');f("submit='success'");click('#batchYes');step(1900)
+    check('reuse same table only for a backup',series('query')==['DEMO101'] and selected()==['DEMO10102'])
+    fresh();add(1);add(2);click('#auto');click('#run');step(2750)
+    check('fresh query each new round',len(timings('query'))==3 and not selected())
+    f("all[0][5]='2';submit='success'");step(2000)
+    check('new vacancy seen on next round',selected()==['DEMO10101'] and '停止备选' in cards())
+    fresh();add(1);add(3);click('#batch');f("submit='success'");click('#batchYes');step(2900)
+    check('continue to next page for missing backup',series('query')==['DEMO101'] and len(timings('next'))==1 and selected()==['DEMO10103'])
+    fresh();add(1);add(2);f("all[1][6]=''");click('#auto');click('#run');step(4100)
+    check('failed backup forces new query',selected()==['DEMO10102']*2 and len(timings('query'))==2 and timings('query')[1]-timings('select')[0]>=1000)
+    fresh();add(4);add(5);lo('#seconds').fill('3')
+    page.evaluate("window.fullList=['DEMO202'];window.responseMode='success'")
+    click('#auto');click('#run');step(4700)
+    check('success never resets old course delay',series('query')==['DEMO202','DEMO303'] and selected()==['DEMO30301'])
+    step(2150);click('#stop')
+    check('old course revisited normally',series('query')==['DEMO202','DEMO303','DEMO202'] and timings('query')[2]-timings('query')[1]>=3000)
+
+    # Load protection is independent of elapsed query time and the fast toggle.
+    def within_limits(log):
+        a=[e[2] for e in log]
+        return all(y-x>=500 for x,y in zip(a,a[1:])) and all(
+            y-x>=ms for size,ms in ((6,10000),(24,60000)) for x,y in zip(a,a[size:]))
+    fresh();add(1);click('#auto');click('#run');step(69900)
+    cycle=events()
+    check('long poll survives window rollover',len(cycle)>24 and not lo('#stop').is_disabled())
+    check('rolling windows on fast path',within_limits(cycle) and not selected())
+    click('#stop')
+    fresh();add(1)
+    for k in range(8):
+        click('#preview');step(820)
+    check('restarts cannot reset burst limit',len(events())==6 and '限速保护' in info())
+    click('#stop');step(12400);check('no action after cancel at limit',len(events())==6)
+    fresh();add(4);add(5);lo('#seconds').fill('1');start('always');step(25500)
+    check('clicks and queries share limits',within_limits(events()) and len(selected())>=4)
+    check('failed submission must be rechecked',all(k[0]=='query' and k[1]==v[1][:7] for k,v in zip(events(),events()[1:]) if v[0]=='select'))
+    click('#stop')
+    prepare_pair(True);step(10500);click('#run');step(36000)
+    check('switches share rolling limit',within_limits(events()) and len(last_menu())>=4 and set(series('query'))=={'DEMO202','DEMO303'})
+    click('#stop')
+    fresh();add(4);f('reject=true');start('success');step(17000)
+    check('busy doubles next wait',len(events())==2 and not selected() and timings('query')[1]-timings('query')[0]>=10000)
+    f('reject=false');step(16500)
+    check('server recovers conservatively',len(timings('query'))==3 and timings('query')[2]-timings('query')[1]>=20000 and selected()==['DEMO20201'])
+    fresh();add(4);f("window.previous=window.alert;const lookupButton=$('#doSearch');lookupButton.onclick=()=>{alert('访问过于频繁');refresh('query')};true")
+    start('success');step(2300)
+    check('rate alert remains visible and stops',dialogs[-1]=='alert' and '频繁' in info() and not selected() and lo('#stop').is_disabled())
+    check('alert handler restored after warning',f('window.previous===window.alert'))
+    old=events();click('#run');step(1400)
+    check('immediate relaunch blocked after warning',events()==old and lo('#stop').is_disabled())
+    step(68000);check('no automatic resume after warning',events()==old and not selected())
+    for warning in ('您的账号已被强制下线','登录状态已失效','短时间操作次数过多','请求太快，请稍后再试','HTTP 429 Too Many Requests'):
+        fresh();add(1);lo('#seconds').fill('10');start('success');step(910)
+        frame().evaluate("""msg=>{const e=document.createElement('div');e.setAttribute('role','alert');e.textContent=msg;document.body.append(e);setTimeout(()=>e.remove(),25)}""",warning)
+        step(2600)
+        check('short message stops '+warning,len(events())==1 and not selected() and lo('#stop').is_disabled() and '需检查' in lo('summary').inner_text())
+    fresh();add(1);lo('#seconds').fill('5');start('success');step(1100)
+    f("document.body.innerHTML='<input type=password>'");step(5500)
+    check('redirect to login cancels queued operation',len(events())==1 and '登录' in info() and not selected())
+    fresh();add(4);start('success');step(350)
+    f("$('#kcxx').value='new'");step(1200)
+    check('changed field during guard blocks click',not selected() and '条件已改变' in info())
+    fresh();add(4);start('success');step(350);click('#stop');step(1200)
+    check('stopping in submission gap is clean',not selected() and '待核对' not in cards() and lo('#stop').is_disabled())
+    fresh();add_nav();add(1);click('#majorScope');step(3100)
+    page.evaluate('window.events=[]');click('#preview');step(3300)
+    check('newly opened page can rule out a full exact row',last_menu()==['必修选课'] and not timings('query') and '已满' in cards() and not selected())
+    fresh();add_nav();f("all[1][6]='';render()");add(2);click('#majorScope');step(3100)
+    page.evaluate('window.events=[]');click('#preview');step(3500)
+    check('unmatched or changed row still searched',timings('query') and not selected() and '预览完成' in lo('summary').inner_text())
+
     page.goto(DEMO)
     page.evaluate("Object.defineProperty(navigator,'clipboard',{value:{writeText:s=>window.copiedScript=s}})")
     click('#copy');check('copy source identical',page.evaluate('window.copiedScript')==SCRIPT)
     lookup('大学物理','王老师');click('#items button:first-child');lookup('ENG02');click('#items button:first-child')
-    lo('#seconds').fill('1');click('#auto');click('#run');step(550);click('#release');step(7600)
+    lo('#seconds').fill('1');click('#auto');click('#run');step(550);click('#release');step(17200)
     check('offline demo retry and success',page.evaluate('clicks===3&&done.size===2'))
     check('no uncaught errors',not errs)
     print('PASS',len(tests),'offline checks')
