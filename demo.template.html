@@ -5,40 +5,38 @@
 <title>海大选课助手 · 离线演练</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f3f6f6;color:#192f40;font:15px/1.7 system-ui,"Microsoft YaHei",sans-serif}
-main{max-width:1160px;margin:5vh 376px 30px max(3vw,22px)}
+main{max-width:1160px;margin:5vh 400px 30px max(3vw,22px)}
 h1{font-size:30px;line-height:1.2}p{color:#446171}
 small{color:#075d56;font-weight:bold;letter-spacing:.1em}
 section{padding:20px;background:white;border:1px solid #dfe7e7;border-radius:16px;overflow:auto;margin:18px 0}
-table{width:100%;border-collapse:collapse;white-space:nowrap;text-align:left}th,td{padding:12px 10px;border-bottom:1px solid #e8eeee}
+table{width:100%;font-size:13px;border-collapse:collapse;white-space:nowrap;text-align:left}th,td{padding:9px 6px;border-bottom:1px solid #e8eeee}
 th{color:#607580;font-size:13px}button{font:inherit;cursor:pointer;color:#fff;background:#095e62;border:0;border-radius:7px;padding:6px 12px}
 footer button{margin:5px 4px 5px 0}#log{padding:16px;background:#d9f1e9;border-radius:12px}li{margin:7px 0}
-@media(max-width:960px){main{margin:118px 16px 24px}h1{font-size:24px}}
+@media(max-width:1150px){main{margin:118px 16px 24px}h1{font-size:24px}}
 </style>
 <main>
 <small>本地演示　/　虚构课程</small>
-<h1>先在这里试一次选课</h1>
-<p>右侧是脚本面板。本页已禁止联网，所有按钮只操作下方的模拟课表。点击面板标题可收起。</p>
+<h1>跨页监控演练</h1>
+<p>下方为虚构的两页课表。页面禁止联网，所有操作只影响模拟数据。</p>
 <ol>
-<li>点「从课表添加」，选王老师的大学物理，再点「预览」。</li>
-<li>点「开始」，然后在下方点「模拟有人退课」。观察面板提示。</li>
-<li>想试自动点击，先「重置」，勾选「自动点击一次」，再重复上一步。这里的模拟点击不会提交到学校。</li>
+<li>在助手中点「从课表添加」，加入第 1 页的大学物理。再点下方「下一页」，添加第 2 页的大学英语。</li>
+<li>将查询间隔设为 2 秒，点「只查一轮」体验跨页检索。</li>
+<li>勾选自动选课并开始监控，再点下方「模拟物理有人退课」。物理第一次会模拟选课失败，下一轮再成功。</li>
 </ol>
+<style>input{padding:7px;border:1px solid #c0cdcc;border-radius:6px;width:120px}#dataView_paginate a,#find{cursor:pointer;color:#09605d;background:#e3f3ef;padding:5px 8px;border-radius:6px}#dataView_paginate .paginate_button_disabled{color:#798d8a;cursor:default}#dataView_paginate .paginate_active{color:white;background:#095e62}#dataView_paginate{margin:15px 0 4px}#dataView_paginate a{margin-right:6px}.hint{font-size:13px}#receipt{background:#fff1bf;padding:3px 8px}#receipt:empty{display:none}</style>
+<div>课程 <input id="kcxx"> 教师 <input id="skls"> <span id="find" role="button">查询</span></div>
 <section>
-<table><thead><tr><th>课程名称</th><th>教师</th><th>教学班号</th><th>上课时间</th><th>余量</th><th>操作</th></tr></thead><tbody>
-<tr><td>大学物理</td><td>王老师</td><td>P01</td><td>周三 1–2 节</td><td id="left">0</td><td><button>选课</button></td></tr>
-<tr><td>大学物理</td><td>李老师</td><td>P02</td><td>周五 3–4 节</td><td>3</td><td><button>选课</button></td></tr>
-<tr><td>大学英语</td><td>张老师</td><td>E03</td><td>周一 5–6 节</td><td>1</td><td><button>选课</button></td></tr>
-</tbody></table>
+<table id="dataView"><thead><tr><th>课程编号</th><th>课程名称</th><th>分组名</th><th>上课教师</th><th>上课时间</th><th>剩余容量</th><th>时间冲突</th><th>操作</th></tr></thead><tbody></tbody></table>
+<div id="dataView_paginate"><a id="dataView_first">首页</a><a class="paginate_active">1</a><a id="dataView_next">下一页</a></div>
 </section>
-<footer><button id="release">模拟有人退课</button> <button id="find">查询</button> <button id="reset">重置</button></footer>
-<p id="log" aria-live="polite">尚未点击任何模拟选课按钮。</p>
+<footer><button id="release">模拟物理有人退课</button> <button id="reset">重置演练</button> <span id="receipt" role="alert"></span></footer>
+<p id="log" aria-live="polite">尚未点击模拟选课按钮。</p>
 <hr style="border:0;border-top:1px solid #d5e1df">
 <p><button id="copy">复制油猴脚本</button>　<span id="copied" aria-live="polite">也可直接使用 haida.user.js 文件。</span></p>
 <p>油猴 → 添加新脚本 → 全选替换模板 → Ctrl + S 保存。刷新海大教务主页，进入学生选课中心。真实选课请以「选课结果」为准。</p>
 </main>
 <script>
 const one=s=>document.querySelector(s);
-let clicks=0, queries=0;
 one('#copy').onclick=async()=>{
  const source=/* SOURCE_JS */;
  try{
@@ -51,13 +49,39 @@ one('#copy').onclick=async()=>{
    one('#copied').append(box);box.focus();box.select();
  }
 };
-one('#release').onclick=()=>{one('#left').textContent='1';one('#log').textContent='P01 现有 1 个空位。'};
-one('#find').onclick=()=>one('#log').textContent='模拟查询 '+(++queries)+' 次';
+
+const catalog=[
+ ['PHY01','大学物理','01','王老师','周三 1–2',0,''],
+ ['PHY01','大学物理','02','李老师','周一 1–2',2,'冲突'],
+ ['ENG02','大学英语','03','张老师','周一 5–6',1,''],
+ ['HIS03','世界史','01','唐老师','周二 1–2',3,'']
+];
+let pg=1,queries=0,clicks=0,physics=0,hide,done=new Set();
+function render(){
+ const data=catalog.filter(r=>(r[0]+r[1]).includes(one('#kcxx').value)&&r[3].includes(one('#skls').value));
+ const body=one('#dataView tbody');body.replaceChildren();
+ for(const r of data.slice((pg-1)*2,pg*2)){
+  const tr=body.insertRow();
+  for(const value of r)tr.insertCell().textContent=value;
+  const b=document.createElement('button');b.textContent=done.has(r[0])?'已选':'选课';tr.insertCell().append(b);
+  b.onclick=()=>{
+    clicks++;const fail=!r[5]||r[6]||(r[0]==='PHY01'&&!physics++);
+    const message=fail?'选课失败，名额已满':'选课成功';
+    if(!fail){done.add(r[0]);b.textContent='已选'}
+    one('#log').textContent='第 '+clicks+' 次模拟点击 · '+r[1]+' · '+message+' · 已选 '+done.size+' 门';
+    clearTimeout(hide);one('#receipt').textContent=message;hide=setTimeout(()=>one('#receipt').textContent='',680);
+  };
+ }
+ if(!body.rows.length)body.insertRow().insertCell().textContent='无匹配记录';
+ one('.paginate_active').textContent=pg;
+ one('#dataView_next').className=pg*2>=data.length?'paginate_button_disabled':'paginate_button';
+}
+one('#release').onclick=()=>{catalog[0][5]=1;render()};
 one('#reset').onclick=()=>location.reload();
-for(const b of document.querySelectorAll('tbody button'))b.onclick=()=>{
-  const tr=b.closest('tr');
-  one('#log').textContent='模拟点击 '+(++clicks)+' 次 · '+tr.cells[2].textContent+(Number(tr.cells[4].textContent)>0?' 有余量':' 满员');
-};
+one('#find').onclick=()=>{queries++;pg=1;render()};
+one('#dataView_first').onclick=()=>{pg=1;render()};
+one('#dataView_next').onclick=()=>{if(one('#dataView_next').className==='paginate_button'){pg++;render()}};
+render();
 </script>
 <script>
 /* LOCAL_DEMO */
