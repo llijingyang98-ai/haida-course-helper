@@ -1,9 +1,13 @@
 // ==UserScript==
 // @name         海大选课助手
 // @namespace    local.hainanu.course
-// @version      1.2.0
+// @version      1.3.0
 // @description  当前页教学班定时选择、余量观察与可选查询
-// @match        https://jxgl.hainanu.edu.cn/jsxsd/*
+// @match        https://jxgl.hainanu.edu.cn/jsxsd/framework/*
+// @match        https://jxgl.hainanu.edu.cn/jsxsd/xsxk/*
+// @match        https://jxgl.hainanu.edu.cn/jsxsd/xsxkkc/*
+// @downloadURL  none
+// @updateURL    none
 // @noframes
 // @grant        none
 // @run-at       document-idle
@@ -64,19 +68,22 @@
  button{background:#095e62;color:white;border:none;padding:7px 12px;border-radius:6px;cursor:pointer;margin:6px 2px}button#stop{background:#914433}
  output{display:block;white-space:pre-wrap;overflow-wrap:anywhere;background:#eff6f6;padding:7px}label{display:block}
  #items button{display:block;width:100%;background:#edf6f5;color:#154a4b;text-align:left;margin:4px 0;overflow-wrap:anywhere}
- #items{max-height:180px;overflow:auto} #pick{background:#e5f3f3;color:#0c5e63}
+ #items button[data-state="冲突"]{color:#993d28;background:#fff0e7}
+ #items button[data-state="可选"]{border-left:4px solid #168468}
+ #items b,#items span{display:block;line-height:1.6}#items span{font-size:12px}
+ #items{max-height:min(245px,34vh);overflow:auto} #pick{background:#e5f3f3;color:#0c5e63}
  summary{font-weight:600}small{display:block;color:#496577;margin-bottom:6px}
  input{accent-color:#095e62}textarea{resize:vertical}button:hover{filter:brightness(.92)}
- </style><details open><summary>海大选课助手 · 点击收起</summary><section>
+ </style><details open><summary>海大选课助手 · 1.3.0</summary><section>
  <button id="pick">从课表添加</button> 按优先级每行一个班
  <div id="items"></div>
- <textarea rows="3" placeholder="课程名 | 教师 | 班号&#10;每项须与表格单元格完全一致"></textarea>
+ <textarea rows="3" placeholder="课程名 | 教师 | 分组名&#10;每项须与表格单元格完全一致"></textarea>
  <label>开始时间（本机时间，留空立即）<input type="datetime-local" step="1"></label>
- <label><input type="checkbox" id="query">每 60 秒点一次唯一的“查询”</label>
+ <label><input type="checkbox" id="query">无可选目标时每 60 秒查询一次</label>
  <label><input type="checkbox" id="auto">自动点击一次“选课”（可能直接选中）</label>
  <button id="preview">预览</button><button id="run">开始</button><button id="stop">停止</button>
- <small>仅当前页 · 最长 30 分钟 · 请保持前台<br>验证码及确认需手动处理。未勾查询时不刷新余量。<br>未找到余量列时，按按钮是否可用判断。</small>
- <output aria-live="polite">请先查出目标课程。仅看当前页，运行最多 30 分钟。确认弹窗需手动处理。</output>
+ <small>仅当前页 · 最长 30 分钟 · 请保持前台<br>验证码及确认需手动处理。未勾查询时不刷新余量。<br>余量不明或时间冲突时不点。翻页可能停止任务。</small>
+ <output aria-live="polite">请打开必修、选修或跨年级课程列表，点击「从课表添加」。只预览不会提交。</output>
  </section></details>`;
  const get=s=>ui.querySelector(s), show=s=>get('output').textContent=s;
  const norm=s=>s.trim().replace(/\s+/g,' ');
@@ -87,28 +94,46 @@
  const spare=/^(余量|剩余人数|剩余容量|可选人数|剩余名额|剩余|可选余量|剩余量|剩余可选人数|余量\(人\))$/;
  const capacity=/^(容量|限选人数|课容量|计划人数|人数上限|教学班容量|最大人数)$/;
  const taken=/^(已选|已选人数|实选人数|选课人数)$/;
- const identity=/课程名|课程号|课程代码|课程编号|教学班|班号|课序号|教师|老师|上课时间|上课地点|开课校区|授课时间|授课地点/;
+ const identity=/分组名|合班名称|上课校区|课程名|课程号|课程代码|课程编号|教学班|班号|课序号|教师|老师|上课时间|上课地点|开课校区|授课时间|授课地点/;
  const changing=/^(操作|序号|状态|选课状态|备注|选课|序列号|选择|选课操作)$/;
- const action=/^(选课|选择|选修)$/;
+ const action=/^选课$/;
+ // Only the enrollment list has an operation column and a time conflict field.
+ const isList=d=>/^\/jsxsd\/xsxkkc\//i.test(d.location.pathname);
+ const queryButtons=doc=>{
+   const choices=controls(doc);
+   if(isList(doc))choices.push(...Array.from(doc.querySelectorAll('span')).filter(e=>
+     visible(e)&&!e.closest('a,button,[role=button],table#dataView')&&e.childElementCount===0));
+   return [...new Set(choices)].filter(b=>clean(label(b))==='查询'&&enabled(b));
+ };
  function readRows(){
    if(!docs(document).includes(root))throw Error('选课中心已切换，请重新打开');
    const rows=[];
-   for(const doc of docs(root)){
+   const documents=docs(root);
+   const real=documents.some(isList);
+   for(const doc of documents){
+     if(real&&!isList(doc))continue;
      if(/登录/.test(doc.title)||doc.querySelector('input[type=password]')&&visible(doc.querySelector('input[type=password]')))throw Error('请先在教务系统登录');
-     for(const table of doc.querySelectorAll('table')){
+     for(const table of doc.querySelectorAll(real?'table#dataView':'table')){
        if(!visible(table))continue;
        const first=table.rows[0];
        const head=table.tHead?.rows[table.tHead.rows.length-1]||
          (first&&Array.from(first.cells).some(c=>c.tagName==='TH'||/^(课程名称|课程名|课程编号|教学班号|课程代码)$/.test(clean(c.textContent)))?first:null);
        const names=Array.from(head?.cells||[],c=>clean(c.textContent));
+       const op=names.indexOf('操作'), conflictCol=names.indexOf('时间冲突');
+       if(real&&['课程编号','课程名称','操作','时间冲突','剩余容量'].some(n=>names.filter(x=>x===n).length!==1))throw Error('课表列已变化，无法可靠判断余量及冲突');
+       if(!names.some(n=>/课程名|课程编号|^课程$/.test(n)))continue;
        for(const row of table.rows){
          if(row===head||row.closest('thead,tfoot')||!visible(row)||row.cells.length<2||row.querySelector('table'))continue;
          const cells=Array.from(row.cells,c=>visible(c)?norm(c.innerText):'');
-         const buttons=controls(row).filter(b=>action.test(clean(label(b))));
+         if(real&&cells.length!==names.length)continue;
+         const buttons=controls(op>=0?row.cells[op]:row).filter(b=>action.test(clean(label(b))));
+         const byName=name=>cells[names.indexOf(name)]||'';
          const stable=cells.filter((v,i)=>v&&!/[|｜]/.test(v)&&identity.test(names[i]||'')&&!/人数|容量|余量/.test(names[i]));
          const fallback=cells.filter((v,i)=>v&&!/[|｜]/.test(v)&&!action.test(clean(v))&&!/^(已满|已选|退选|未开放|不可选|\d+)$/.test(v)
            &&![changing,spare,capacity,taken].some(re=>re.test(names[i])));
          const keys=[...new Set(stable.length>=2?stable:[...stable,...fallback])];
+         const conflictText=clean(cells[conflictCol]||'');
+         const conflict=!!conflictText&&!/^(无|无冲突|不冲突|否|--?|—)$/.test(conflictText);
          const num=re=>{
            const i=names.findIndex(n=>re.test(n));
            if(i<0)return null;
@@ -117,13 +142,17 @@
          let left=num(spare);
          const max=num(capacity), used=num(taken);
          if(left===null&&max!==null&&used!==null)left=max-used;
-         const blocked=cells.some(v=>/已满|满员|已选中|不可选|已选课|未开放|未开始|冲突|^已选$|^退选$|^退课$/.test(v.replace(/无冲突|不冲突/g,'')));
+         const blocked=cells.some((v,i)=>i!==conflictCol&&/已满|满员|已选中|不可选|已选课|未开放|未开始|^已选$|^退选$|^退课$/.test(v));
          const button=buttons[0];
-         const ready=buttons.length===1&&enabled(button)&&!blocked&&(left===null||left>0);
-         const remaining=left===null?'未找到余量列':Number.isNaN(left)?'余量格式未知':'余量 '+left;
+         const valid=Number.isSafeInteger(left)&&left>=0;
+         const ready=buttons.length===1&&enabled(button)&&!blocked&&!conflict&&valid&&left>0;
+         const remaining=valid?'余量 '+left:'余量不明';
+         const brief=[byName('课程名称')||byName('课程')||cells[0],byName('分组名'),byName('上课教师')||byName('教师'),byName('教学班号')].filter(Boolean).join(' · ');
+         const when=[byName('上课时间'),byName('上课地点'),byName('合班名称')].filter(Boolean).join(' · ');
          const desc=cells.filter(Boolean).join(' · ');
-         const state=ready?'可点击':buttons.length!==1?'未找到唯一选课按钮':'等待';
-         rows.push({doc,row,button,keys,cells,desc,ready,info:state+' · '+remaining+'\n'+desc});
+         const state=conflict?'冲突':ready?'可选':!valid?'无法判断':left===0?'已满':buttons.length!==1?'未找到唯一选课按钮':'等待';
+         const info=[state+' · '+remaining,brief,when,conflict?conflictText:'',!real?desc:''].filter(Boolean).join('\n');
+         rows.push({doc,row,button,keys,cells,desc,ready,info,state,brief,when,remaining,conflict,real});
        }
      }
    }
@@ -162,11 +191,18 @@
    clearAlert(); stop('请在列表中添加目标，不会提交选课。','选班');
    if(items.childElementCount){items.replaceChildren();show('已收起候选列表');return}
    try{
-     const options=readRows().filter(r=>r.keys.length&&(r.button||r.cells.some(c=>/^(已满|满员|未开放)$/.test(c))));
-     if(!options.length)throw Error('当前页没找到选课行，请打开课程列表，也可手填并预览。');
+     const options=readRows().filter(r=>r.keys.length&&(r.real||r.button||r.cells.some(c=>/^(已满|满员|未开放)$/.test(c))));
+     if(!options.length)throw Error(docs(root).some(isList)?'当前列表没有课程，请检查查询条件或更换栏目。':'请先打开必修选课、选修选课或专业内跨年级选课。');
+     const available=options.filter(r=>r.ready).length, clashes=options.filter(r=>r.conflict).length;
+     show('本页 '+options.length+' 个班 · 可选 '+available+' · 冲突 '+clashes+'。点击列表中的班级仅添加到预览。');
+     summary.textContent='海大选课助手 · 本页 '+options.length+' 个班';
      for(const r of options){
        const b=document.createElement('button');
-       b.type='button'; b.textContent='＋ '+r.desc;
+       b.type='button';b.dataset.state=r.state;
+       const name=document.createElement('b'),detail=document.createElement('span');
+       name.textContent='＋ '+r.brief;
+       detail.textContent=[r.state,r.remaining,r.when].filter(Boolean).join(' · ');
+       b.append(name,detail);b.title=r.desc;
        b.onclick=()=>{
          const key=r.keys.join(' | ');
          if(!area.value.split('\n').includes(key))area.value=[area.value.trim(),key].filter(Boolean).join('\n');
@@ -183,11 +219,15 @@
      if(!preview&&!date.validity.valid)throw Error('请检查时间');
      const startAt=preview||!date.value?Date.now():new Date(date.value).getTime();
      if(!Number.isFinite(startAt))throw Error('请检查时间');
+     if(!preview&&date.value&&startAt<Date.now()-60000)throw Error('定时时间已过，请改时间或清空后立即开始');
      const until=Math.max(startAt,Date.now())+1800000;
      const auto=get('#auto').checked, query=get('#query').checked;
      const first=scan(targets), doc=first[0].doc, url=location.href, frameUrl=doc.URL;
      const describe=list=>list.map((r,i)=>(i+1)+'. '+r.info).join('\n\n');
-     if(preview)return stop(describe(first),'预览');
+     if(preview)return stop(describe(first)+'\n'+(queryButtons(doc).length===1?'已识别查询按钮':'未识别唯一查询按钮'),'预览');
+     if(auto&&first.some(r=>r.conflict))throw Error('有目标与已选课冲突，请先从助手列表移除冲突班级');
+     if(auto&&first.some(r=>r.state==='无法判断'))throw Error('余量不明，自动点击已取消');
+     if(auto&&first.some((r,i)=>r.real&&(!targets[i].includes(r.cells[0])||!targets[i].includes(r.cells[1]))))throw Error('自动点击需同时匹配课程编号和名称，请用「从课表添加」');
      const fingerprint=list=>JSON.stringify(list.map(r=>r.keys));
      const expected=fingerprint(first);
      let nextQuery=0, waitingUntil=0;
@@ -201,6 +241,7 @@
      function tick(){
        try{
          const now=Date.now();
+         if(!docs(document).includes(doc))throw Error('选课栏目已切换');
          if(location.href!==url||doc.URL!==frameUrl)throw Error('页面已切换');
          if(now>=until)throw Error('已到 30 分钟上限');
          if(now<startAt){
@@ -218,6 +259,7 @@
            throw e;
          }
          if(list[0].doc!==doc||fingerprint(list)!==expected)throw Error('教学班信息或页面已变，请重新预览');
+         if(auto&&list.some(r=>r.conflict))throw Error('发现新的时间冲突，已取消自动点击');
          const hit=list.find(r=>r.ready);
          if(hit){
            stop((auto?'准备点击':'发现可点击按钮，请手动选课')+'\n'+hit.info,'请查看');
@@ -235,7 +277,7 @@
          summary.textContent='海大选课助手 · 观察中';
          show((query?'定时查询':'只读当前页')+' · '+new Date().toLocaleTimeString()+'\n'+describe(list));
          if(query&&now>=nextQuery){
-           const q=controls(doc).filter(b=>clean(label(b))==='查询'&&enabled(b));
+           const q=queryButtons(doc);
            if(q.length!==1)throw Error('无法唯一确定查询按钮');
            nextQuery=now+60000;waitingUntil=now+15000;
            q[0].click();timer=setTimeout(tick,1500);return;

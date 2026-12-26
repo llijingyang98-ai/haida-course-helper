@@ -8,12 +8,32 @@ MAIN = "https://jxgl.hainanu.edu.cn/jsxsd/framework/xsMainV.htmlx"
 CENTER = "https://jxgl.hainanu.edu.cn/jsxsd/xsxk/newXsxkzx"
 FIXTURE = (BASE / 'demo.template.html').read_text(encoding='utf-8-sig')
 ERRORS = []
+# Synthetic rows and public headings only. No student or batch information.
+HEADINGS = "课程编号 课程名称 开课单位 分组名 合班名称 学分 上课教师 上课时间 上课地点 上课校区 已选人数 剩余容量 授课方式 时间冲突 操作".split()
+def mock_course():
+    def row(group, n, conflict):
+        cells = ["SYN101", "<a>示范课</a>", "学院", group, "示范合班", "1", "<a>示范教师</a>",
+                 "1-8周 星期二 3-4", "模拟教室", "校区", "20", n, "面授", conflict,
+                 '<div><a href="#" onclick="chosen++;return false">选课</a></div>']
+        return "<tr>" + "".join("<td>"+value+"</td>" for value in cells) + "</tr>"
+    return ("<script>let chosen=0, queries=0</script><div><span onclick='queries++'>查询</span></div>"
+            "<table id='dataView_wrapper'><tr><td><table id='dataView' class='display dataTable'><thead><tr>"
+            + "".join("<th>"+h+"</th>" for h in HEADINGS)+"</tr></thead><tbody>"
+            + row("分组01","0","&nbsp;")+row("分组02","4","与已选课程冲突")+row("分组03","2","&nbsp;")
+            + "</tbody></table></td></tr></table>")
+
 
 def route(r):
     if r.request.url == (BASE/'demo.html').as_uri():
         return r.continue_()
     if r.request.url == MAIN:
         html = '<title>教务主页</title><button id="enter">进入</button><script>function enterCenter(){const f=document.createElement("iframe"); f.src="/jsxsd/xsxk/newXsxkzx";document.body.append(f)}document.querySelector("#enter").onclick=enterCenter;</script>'
+    elif r.request.url == CENTER+'?demo=1':
+        html='<iframe id="selectTable" src="/jsxsd/mock"></iframe><iframe id="selectBottom" src="/jsxsd/xsxk/selectBottom"></iframe>'
+    elif r.request.url.endswith('/xsxk/selectBottom'):
+        html='<iframe id="selectTable" src="/jsxsd/xsxkkc/getBxxkxx"></iframe>'
+    elif r.request.url.endswith('/xsxkkc/getBxxkxx'):
+        html=mock_course()
     elif r.request.url == CENTER:
         html = '<title>选课中心</title><iframe src="/jsxsd/mock"></iframe>'
     elif r.request.url.endswith('/jsxsd/mock'):
@@ -114,6 +134,26 @@ def test(p):
     fixture().locator('tbody tr:nth-child(2) button').click(force=True,timeout=1500)
     advance(6200)
     check('manual override',count()==2 and '手动操作' in info())
+    page.goto(CENTER+'?demo=1')
+    page.add_script_tag(content=SCRIPT)
+    frm=next(f for f in page.frames if f.url.endswith('getBxxkxx'))
+    def totals():return frm.evaluate('[chosen,queries]')
+    press('#pick')
+    check('live list excludes upper timetable',el('#items button').count()==3 and '可选 1' in info() and '冲突 1' in info())
+    press('#items button:first-child')
+    check('group name + merged class','分组01' in el('textarea').input_value() and '示范合班' in el('textarea').input_value() and '已识别查询' in info())
+    press('#auto');press('#query');press('#run')
+    check('span refresh / zero capacity link blocked',totals()==[0,1])
+    press('#stop');settext('');press('#pick');press('#items button:nth-child(2)');press('#run')
+    check('conflict blocks available link',totals()==[0,1] and '冲突' in info())
+    settext('');press('#pick');press('#items button:nth-child(3)');press('#run');advance(3000)
+    check('unique available class once',totals()==[1,1])
+    frm.evaluate("document.querySelector('#dataView tbody tr:nth-child(3) td:nth-child(12)').textContent='未知'")
+    press('#run')
+    check('missing capacity blocked',totals()==[1,1] and '余量不明' in info())
+    frm.evaluate("document.querySelector('#dataView th:nth-child(14)').textContent='其它'")
+    press('#run')
+    check('changed schema blocked',totals()==[1,1] and '课表列' in info())
     page.goto((BASE/'demo.html').as_uri())
     page.evaluate("Object.defineProperty(navigator,'clipboard',{value:{writeText:s=>window.copiedScript=s}})")
     press('#copy')
