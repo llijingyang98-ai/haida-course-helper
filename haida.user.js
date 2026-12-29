@@ -14,6 +14,7 @@
 // ==/UserScript==
 (() => {
  'use strict';
+ /* ref: 0ce8e1eb571444a421df */
  if (top !== self || /登录/.test(document.title)) return;
  const isCourse=d=>/\/jsxsd\/xsxk(?:kc)?\//i.test(d.location.pathname);
  const visible=e=>!!e?.isConnected&&!!e.ownerDocument.defaultView&&e.getClientRects().length>0&&e.ownerDocument.defaultView.getComputedStyle(e).visibility==='visible';
