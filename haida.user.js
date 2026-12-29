@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         海大选课助手
 // @namespace    local.hainanu.course
-// @version      2.4.0
-// @description  动态识别选课栏目，支持跨栏轮查、同页备选和按回执顺序选课
+// @version      2.5.1
+// @description  提前填课并定时进入，等待学校分步加载后核对班级、余量与选课回执
 // @match        https://jxgl.hainanu.edu.cn/jsxsd/framework/*
 // @match        https://jxgl.hainanu.edu.cn/jsxsd/xsxk/*
 // @match        https://jxgl.hainanu.edu.cn/jsxsd/xsxkkc/*
@@ -16,20 +16,560 @@
  'use strict';
  if (top !== self || /登录/.test(document.title)) return;
  const isCourse=d=>/\/jsxsd\/xsxk(?:kc)?\//i.test(d.location.pathname);
- const visible=e=>e.getClientRects().length>0 && e.ownerDocument.defaultView.getComputedStyle(e).visibility==='visible';
+ const visible=e=>!!e?.isConnected&&!!e.ownerDocument.defaultView&&e.getClientRects().length>0&&e.ownerDocument.defaultView.getComputedStyle(e).visibility==='visible';
  function docs(d){
    const all=[d];
    for(const frame of d.querySelectorAll('iframe,frame')){
-     if(visible(frame)&&frame.contentDocument) all.push(...docs(frame.contentDocument));
+     if(!visible(frame))continue;
+     const sub=frame.contentDocument;
+     if(sub?.defaultView)all.push(...docs(sub));
    }
    return all;
+ }
+ // Visible frames can exist before either <html> or <body>. Document is a
+ // valid observer target throughout parsing, including document.open().
+ function observeDoc(observer,d,options){
+   if(!d?.defaultView||d.nodeType!==9)return false;
+   observer.observe(d,options);
+   return true;
  }
  // Shared by all runs in this page, even when the student portal replaces a frame.
  // These are local precautions, not a claim about the school's rate limits.
  const activity={times:[],until:0,busyCount:0};
  const limits={gap:500,windows:[[10000,6],[60000,24]]};
+ // The temporary post-login screen is a separate document. Never synthesize
+ // batch URLs. Follow only the school's currently visible controls in this tab.
+ const entryKey='haida.25.draft', transferKey='haida.25.transfer', leaseKey='haida.25.active';
+ const phaseOf=d=>/\/framework\/xsrkxz\.htmlx\/?$/i.test(d.location.pathname)?'entry':
+   /\/xsxk\/xklc_list\/?$/i.test(d.location.pathname)?'list':
+   /\/xsxk\/newXsxkzx\/?$/i.test(d.location.pathname)?'center':'';
+ const flat=s=>String(s??'').replace(/\s+/g,' ').trim();
+ const tight=s=>flat(s).replace(/\s+/g,'');
+ const bjValue=ms=>new Date(ms+28800000).toISOString().slice(0,19);
+ const shortTime=t=>bjValue(t).replace('T',' ');
+ const bjParse=s=>{
+   const m=flat(s).match(/^(\d{4})[-/.年](\d\d?)[-/月.](\d\d?)日?[ T](\d\d?):(\d\d)(?::(\d\d))?$/);
+   if(!m)return NaN;
+   const [y,n,d,h,i,j]=m.slice(1).map(x=>Number(x||0));
+   const a=new Date(Date.UTC(y,n-1,d,h,i,j));
+   return y>=2000&&a.getUTCFullYear()===y&&a.getUTCMonth()===n-1&&a.getUTCDate()===d&&
+     a.getUTCHours()===h&&a.getUTCMinutes()===i&&a.getUTCSeconds()===j?a.valueOf()-28800000:NaN;
+ };
+ function range(s){
+   const dates=flat(s).match(/\d{4}[-/.年]\d\d?[-/月.]\d\d?日?[ T]\d\d?:\d\d(?::\d\d)?/g)||[];
+   if(dates.length!==2)return null;
+   const [begin,end]=dates.map(bjParse);
+   return end>begin?{begin,end}:null;
+ }
+ const sections={'@auto':'自动找课（全部栏目）','@public':'公选课','@major':'跨专业选课',
+   getBxxkxx:'必修选课',getXxxk:'选修选课',getKnjxk:'专业内跨年级选课',custom:'手填栏目名'};
+ const planModes={preview:'只查一轮（不提交）',watch:'自动选课（轮流监控）',ordered:'按顺序自动选课'};
+ const ticketValid=h=>h&&Object.hasOwn(planModes,h.mode)&&Number.isSafeInteger(h.seconds)&&h.seconds>0&&h.seconds<=2147483&&
+   Array.isArray(h.items)&&h.items.length>0&&h.items.every(x=>x&&Object.hasOwn(sections,x.area)&&
+     ['word','teacher','group','custom'].every(k=>typeof x[k]==='string'&&x[k].length<=100)&&tight(x.word)&&
+     (x.area!=='custom'||tight(x.custom)))&&Number.isFinite(h.at)&&!!h.round&&typeof h.round.name==='string'&&
+     Number.isFinite(h.round.begin)&&h.round.end>h.round.begin;
+ const matchCode=s=>flat(s).normalize('NFC').replace(/[a-z]/g,c=>c.toUpperCase());
+ 
+ const batchID=b=>JSON.stringify([b.term,tight(b.name),b.begin,b.end]);
+ const roundInfo=b=>({term:b.term,name:b.name,begin:b.begin,end:b.end});
+ function usable(e){
+   return e?.isConnected&&visible(e)&&!e.closest('[hidden],[aria-hidden=true],[disabled],.disabled,.layui-disabled,[aria-disabled=true],[inert]')&&
+     e.ownerDocument.defaultView.getComputedStyle(e).pointerEvents!=='none';
+ }
+ function entryLink(d){
+   const links=[...d.querySelectorAll('a[href]')].filter(a=>usable(a)&&tight(a.innerText)==='进入选课'&&
+     a.origin===location.origin&&/^(?:_self|_top)?$/i.test(a.target)&&
+     /^\/jsxsd\/xsxk\/xklc_list\/?$/i.test(a.pathname));
+   if(links.length!==1)throw Error('未找到唯一可用的「进入选课」链接，请检查登录状态。');
+   return links[0];
+ }
+ function readRounds(d,detached=false){
+   const rows=[];
+   for(const table of d.querySelectorAll('table')){
+     if(!detached&&!visible(table))continue;
+     const all=[...table.rows], keys=['学年学期','选课名称','选课时间','操作'];
+     let head;
+     for(const tr of all){
+       if(!detached&&!visible(tr))continue;
+       const cells=[...tr.cells].map(c=>flat(detached?c.textContent:c.innerText));
+       if(keys.every(k=>cells.filter(s=>tight(s)===k).length===1)){head=cells.map(tight);continue}
+       if(!head||cells.length!==head.length)continue;
+       const [term,name,clock]=keys.map(k=>cells[head.indexOf(k)]);
+       const dt=range(clock);
+       if(!term||!name||!dt)continue;
+       const cell=tr.cells[head.indexOf('操作')];
+       const matches=detached?[]:[...cell.querySelectorAll('a,button,input[type=button],span,[role=button]')].filter(el=>{
+         if(tight(el.innerText||el.value)!=='进入选课'||!usable(el)||el.closest('a,button,[role=button]')&&el.closest('a,button,[role=button]')!==el)return false;
+         if(el.tagName==='SPAN'&&!el.hasAttribute('onclick')&&!el.matches('[role=button]')&&d.defaultView.getComputedStyle(el).cursor!=='pointer')return false;
+         if(el.tagName==='A'&&el.hasAttribute('href')&&!/^javascript:|^#/i.test(el.getAttribute('href'))&&
+           (el.origin!==location.origin||!/^\/jsxsd\/xsxk\//i.test(el.pathname)))return false;
+         return !el.target||/^_(?:self|top)$/i.test(el.target);
+       });
+       rows.push({term,name,...dt,button:matches.length===1?matches[0]:null,ambiguous:matches.length>1});
+     }
+   }
+   return rows;
+ }
+ function liveRound(root){
+   const infos=[];
+   for(const d of docs(root)){
+     if(!/\/xsxk\/selectNum\/?$/i.test(d.location.pathname)&&d!==root)continue;
+     const s=flat(d.body?.innerText), name=s.match(/选课名称\s*[：:]\s*(.+?)\s*选课时间\s*[：:]/)?.[1];
+     const dt=range(s.split(/选课时间\s*[：:]/)[1]?.split(/每天开始|选课阶段|本次选课|切换选课/)[0]||'');
+     if(name&&dt)infos.push({term:'',name:flat(name),...dt});
+   }
+   if(infos.length>1)throw Error('学生选课页显示多个轮次，已暂停。');
+   return infos[0];
+ }
+ function assertRound(root,ticket){
+   const b=liveRound(root), expected=ticket.round;
+   if(!b)return false;
+   if(tight(b.name)!==tight(expected.name)||b.begin!==expected.begin||b.end!==expected.end)
+     throw Error('当前轮次名称或时间与预约不一致，未继续。');
+   if(Date.now()<b.begin||Date.now()>=b.end)throw Error('不在本轮选课时间内，已停止。');
+   return true;
+ }
+ function guardGate(d){
+   const s=flat(d.body?.innerText);
+   if(/频繁|操作太快|访问受限|限流|系统繁忙|服务繁忙|服务器繁忙|短时间.{0,10}过多|请勿重复|HTTP\s*429|请先登录|重新登录|登录过期|登录失效|登录超时|请重新登陆|会话已?(失效|过期)|验证码|人机验证|安全验证|强制下线|访问被拒绝/.test(s)||
+      /登录/.test(d.title)||[...d.querySelectorAll('input[type=password],input[placeholder*="验证码"],[role=dialog],.layui-layer,.layui-layer-shade')].some(visible))
+     throw Error('学校要求登录、验证或提示访问受限。请手动检查，预约已停止。');
+ }
+ function actionBudget(){
+   const now=Date.now();
+   activity.times=activity.times.filter(t=>t>now-60000&&t<=now+1000);
+   let when=Math.max(activity.until,(activity.times.at(-1)||0)+limits.gap);
+   for(const [ms,n] of limits.windows)when=Math.max(when,(activity.times.at(-n)||0)+ms);
+   return Math.max(0,when-now);
+ }
+ const readTab=key=>{try{return JSON.parse(sessionStorage.getItem(key))}catch{return null}};
+ // Only pass an armed plan across a just-requested navigation. Waiting timers
+ // are never persisted. Back, reload, duplicate tabs and re-login do not arm it.
+ function passPlan(h,next){
+   const marker=crypto.randomUUID();
+   const pack={...h,stage:next,marker,issued:Date.now(),costs:activity.times};
+   localStorage.setItem(leaseKey,marker);
+   try{sessionStorage.setItem(transferKey,JSON.stringify(pack))}catch(e){localStorage.removeItem(leaseKey);throw e}
+ }
+ function clearPass(){
+   try{
+     const h=readTab(transferKey);
+     sessionStorage.removeItem(transferKey);
+     if(h?.marker&&localStorage.getItem(leaseKey)===h.marker)localStorage.removeItem(leaseKey);
+   }catch{}
+ }
+ function takePlan(stage){
+   const h=readTab(transferKey);
+   if(!h)return null;
+   const good=h.marker&&h.stage===stage&&Date.now()+1000>=h.issued&&Date.now()-h.issued<90000&&
+     Date.now()+1000>=h.at&&Date.now()-h.at<150000&&localStorage.getItem(leaseKey)===h.marker;
+   clearPass();
+   if(!good||!ticketValid(h))return {error:'预约已过期或页面与预约路径不同，请在入口重新确认。'};
+   activity.times=[...new Set([...activity.times,...(h.costs||[])])].filter(t=>Number.isFinite(t)&&t>Date.now()-60000).sort((a,b)=>a-b);
+   return h;
+ }
+ function routePanel(root){
+   const stage=phaseOf(root);
+   if(stage==='entry'||stage==='list')return openPlanner(root,stage);
+   return init(root,stage==='center'?takePlan('center'):null);
+ }
+ function openPlanner(root,stage,inside){
+   const host=document.createElement('div');
+   host.style.cssText='position:fixed;right:12px;top:18px;z-index:2147483646;text-align:left;color-scheme:light';
+   const ui=host.attachShadow({mode:'open'}), $=s=>ui.querySelector(s);
+   ui.innerHTML=`<style>
+    *{box-sizing:border-box} [hidden]{display:none!important}
+    details{width:min(398px,calc(100vw - 24px));background:white;border:1px solid #d3e4e2;border-radius:15px;overflow:hidden;
+      font:14px/1.45 "Microsoft YaHei UI","Microsoft YaHei",system-ui,sans-serif;color:#173742;box-shadow:0 12px 36px #0d303626}
+    details:not([open]){width:auto}
+    summary{padding:13px 15px;cursor:pointer;background:#075859;color:#fff;line-height:20px;font-weight:650}
+    main{padding:13px 15px;max-height:calc(100vh - 91px);overflow:auto;overscroll-behavior:contain}
+    .line,.pair,.bar,.trio{display:flex;align-items:center;justify-content:space-between;gap:7px}
+    .pair>*{flex:1;min-width:0}.pair>.grow{flex:1.7}.trio>button:first-child{flex:1}
+    b,h3{font-weight:650}h3{margin:0;font-size:15px}hr{border:0;border-top:1px solid #dfecea;margin:12px 0}
+    small,.muted,output{color:#4a6870;display:block;font-size:12px;line-height:1.55;overflow-wrap:anywhere}
+    .line small{color:#186859}label{display:block;font-weight:550;font-size:13px}
+    label+input,label+select{margin-top:5px}
+    input,select,button{font:inherit;color:inherit;min-width:0;border-radius:8px;min-height:34px;padding:6px 8px}
+    select,input{width:100%;background:white;border:1px solid #c4d6d8}
+    input:focus,select:focus,button:focus-visible,summary:focus-visible{outline:2px solid #1a948b;outline-offset:1px}
+    button{border:0;background:#e6f3f1;color:#085c57;cursor:pointer;font-size:13px;font-weight:600;white-space:nowrap}
+    button:hover{filter:brightness(.95)}button:disabled{opacity:.5;cursor:default}button.primary{background:#05655d;color:white}
+    button.danger{background:#a53329;color:white}.ghost{background:#eff4f5;color:#48616c}
+    .link{background:transparent;font-size:12px;padding:1px 2px;min-height:24px}
+    .space{margin-top:7px}.pale{padding:9px 11px;border-radius:10px;background:#edf7f5}
+    #clock,#remaining{font-variant-numeric:tabular-nums}#clock{font-size:13px;color:#0e6a63}
+    #roundNote{margin:4px 0;color:#415f6a}#round{font-size:13px}#when{height:36px}
+    #useTime{align-self:end}#subjects{max-height:176px;overflow:auto;overscroll-behavior:contain}
+    #subjects:empty{display:none}.item{border-bottom:1px solid #e1eeec;padding:7px 0;display:flex;align-items:center;gap:6px}
+    .item>div:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
+    .item .tools{display:flex;gap:3px}.tools button{font-size:12px;min-height:27px;padding:2px 6px;border-radius:6px}
+    #mode{font-size:13px}#period{width:80px}#decision{padding:9px 0}
+    #countdown{text-align:center;margin:4px 0 10px}#remaining{font-size:29px;letter-spacing:1px;color:#075859;display:block}
+    #report{margin-top:8px}#report[data-error=yes]{color:#9d311d;font-weight:550}
+    #commit,#arm,#cancel{min-height:39px;font-size:14px}#cancel{width:100%}
+    main[data-state=locked] #edit,main[data-state=locked] #settingsGate,main[data-state=locked] #resetList,
+    main[data-state=locked] #subjects .tools,main[data-state=locked] #backCenter{display:none}
+    main[data-state=locked] #subjects{max-height:36vh}
+    @media(max-width:365px){main{padding:10px}.item{display:block}.tools{margin-top:5px}#when{font-size:12px}.line{flex-wrap:wrap}}
+   </style>
+   <details open><summary>海大选课助手 · 提前填课</summary>
+   <main>
+     <div class="line"><b id="where"></b><span id="clock"></span></div>
+     <div id="edit">
+       <div class="line space"><label for="round">选课轮次</label><button id="loadRounds" class="link">读取轮次时间</button></div>
+       <select id="round" aria-label="选课轮次"></select>
+       <small id="roundNote"></small>
+       <div class="line"><label for="when">开始时间（北京时间）</label><button id="useTime" class="link">按开选时间</button></div>
+       <input id="when" type="datetime-local" step="1" aria-label="预约开始时间">
+       <hr>
+       <div class="line"><h3>提前填课</h3><small>按课程编号或完整名称匹配</small></div>
+       <div class="pair space"><input class="grow" id="planWord" maxlength="100" placeholder="课程编号或完整名称" aria-label="预约课程名称或编号">
+       <select id="area" aria-label="目标栏目"></select></div>
+       <input id="custom" maxlength="100" class="space" placeholder="填写学校栏目全名" aria-label="栏目全名" hidden>
+       <div class="pair space">
+         <input id="planTeacher" maxlength="100" placeholder="教师（选填）" aria-label="预约教师">
+         <input id="planGroup" maxlength="100" placeholder="分组或教学班号（选填）" aria-label="预约分组或教学班号">
+       </div>
+       <div class="trio space"><button id="addPlan">＋ 加入预约</button><button id="undoEdit" class="ghost" hidden>取消编辑</button></div>
+       <small class="space">同课多班建议填教师和分组。匹配不唯一时不提交。</small>
+     </div>
+     <div id="countdown" class="pale space" hidden><span id="remaining"></span><small id="deadline"></small></div>
+     <div class="line space"><b id="subjectCount">预约清单</b><button id="resetList" class="link">清空</button></div>
+     <div id="subjects"></div>
+     <section id="settingsGate">
+       <hr>
+       <div class="pair"><label for="mode" class="grow">到点执行</label><label for="period" style="max-width:80px">间隔（秒）</label></div>
+       <div class="line space"><select id="mode"></select><input id="period" type="number" min="1" max="2147483" step="1" value="2"></div>
+       <div class="trio space"><button class="primary" id="arm">核对预约</button><button class="ghost" id="backCenter" hidden>返回选课面板</button></div>
+     </section>
+     <div id="decision" hidden><div class="pale"><b id="recap"></b><small id="detailsGate"></small><small id="policy" class="space"></small></div>
+     <div class="trio space"><button id="commit" class="primary"></button><button id="rework" class="ghost">返回修改</button></div></div>
+     <button class="danger space" id="cancel" hidden>取消预约</button>
+     <output id="report" role="status"></output>
+   </main></details>`;
+   document.body.append(host);
+   const mk=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;return el};
+   const msg=(s,error=false)=>{$('#report').textContent=s;$('#report').dataset.error=error?'yes':'no'};
+   const setTitle=s=>$('summary').textContent='海大选课助手 · '+s;
+   const option=(select,value,title)=>{const el=mk('option',title);el.value=value;select.append(el)};
+   const field=k=>$('#'+({area:'area',word:'planWord',teacher:'planTeacher',group:'planGroup',custom:'custom'})[k]);
+   const blank=()=>({word:'',group:'',teacher:'',area:'@auto',custom:''});
+   const form=()=>Object.fromEntries(Object.keys(blank()).map(k=>[k,flat(field(k).value)]));
+   const roundChoice=()=>rounds.find(r=>batchID(r)===$('#round').value);
+   const hint='清单保存在此标签页。预约后请保持登录、页面开启、电脑唤醒。';
+   const stillHere=()=>!disposed&&host.isConnected&&docs(document).includes(root);
+   let rounds=[],items=[],editing=-1,review=null,running=null,tickId,hopId,disposed=false,loading=null,releaseLock,clockId,lockDone;
+   let draft=readTab(entryKey)||{}, selected=draft.selected||'', manualTime=!!draft.manualTime;
+   const pending=stage==='list'?takePlan('list'):null;
+   if(stage==='entry')clearPass();
+   function save(){
+     if(running||disposed)return;
+     try{
+       sessionStorage.setItem(entryKey,JSON.stringify({selected:$('#round').value,rounds:rounds.map(roundInfo),time:$('#when').value,
+         items,manualTime,form:form(),editing,seconds:$('#period').value,saved:Date.now()}));
+     }catch{msg('浏览器无法保存本页清单。请允许教务站点使用标签页存储。',true)}
+   }
+   function showForm(value=blank(),at=-1){
+     for(const k of Object.keys(blank()))field(k).value=value[k]||'';
+     editing=at;
+     $('#custom').hidden=field('area').value!=='custom';
+     $('#addPlan').textContent=editing<0?items.length?'＋ 继续加课':'＋ 加入预约':'保存第 '+(editing+1)+' 项';
+     $('#undoEdit').hidden=editing<0;
+   }
+   function displayItems(){
+     const box=$('#subjects');box.replaceChildren();
+     $('#subjectCount').textContent='预约清单 · '+items.length+' 个目标';
+     $('#resetList').hidden=!items.length;
+     items.forEach((x,i)=>{
+       const li=mk('div','');li.className='item';
+       const info=mk('div',''),tools=mk('div','');tools.className='tools';
+       info.append(mk('strong',(i+1)+'. '+x.word),mk('small',[x.area==='custom'?x.custom:sections[x.area],x.teacher,x.group].filter(Boolean).join(' · ')));
+       const button=(name,title,disabled,work)=>{
+         const b=mk('button',name);b.title=title;b.setAttribute('aria-label',title+'第 '+(i+1)+' 项');
+         b.disabled=disabled;b.onclick=()=>{if(review||running)return;work();displayItems();save()};tools.append(b);
+       };
+       button('↑','上移',i===0||editing>=0,()=>items.splice(i-1,0,...items.splice(i,1)));
+       button('↓','下移',i===items.length-1||editing>=0,()=>items.splice(i+1,0,...items.splice(i,1)));
+       button('编辑','编辑',editing>=0,()=>{showForm(x,i);$('#planWord').focus()});
+       button('移除','移除',editing>=0,()=>{items.splice(i,1);msg(hint)});
+       li.append(info,tools);box.append(li);
+     });
+   }
+   function addItem(){
+     if(running||review)return false;
+     const x=form();
+     if(!x.word){msg('请填写课程编号或完整课程名称。',true);$('#planWord').focus();return false}
+     if(x.area==='custom'&&!x.custom){msg('请填写选课栏目全名。',true);$('#custom').focus();return false}
+     if(x.area!=='custom')x.custom='';
+     if(items.some((y,i)=>i!==editing&&Object.keys(x).every(k=>matchCode(x[k])===matchCode(y[k])))){
+       msg('这个目标已在预约清单中。',true);return false;
+     }
+     if(editing<0)items.push(x);else items[editing]=x;
+     showForm({...blank(),area:x.area,custom:x.custom});displayItems();save();
+     $('#subjects').scrollTop=$('#subjects').scrollHeight;msg('已保存「'+x.word+'」。可继续添加或点「核对预约」。');
+     return true;
+   }
+   function setTime(b){
+     $('#when').value=b&&b.begin>Date.now()?bjValue(b.begin):'';
+     manualTime=false;
+   }
+   function caption(){
+     const b=roundChoice();
+     $('#useTime').disabled=!b;
+     $('#roundNote').textContent=b?
+       (b.begin>Date.now()?'待开放 · ':b.end<=Date.now()?'已结束 · ':'已开放 · ')+shortTime(b.begin)+' 至 '+shortTime(b.end):
+       rounds.length>1?'请选择准确批次，避免进入其他轮次。':'可先手填时间。到点后只进入唯一开放的轮次。';
+   }
+   function setRounds(data,pick='',changeTime=false){
+     const select=$('#round');select.replaceChildren();
+     rounds=data;
+     option(select,'','到点匹配唯一开放轮次');
+     for(const b of data)option(select,batchID(b),b.name+' · '+b.term);
+     const valid=data.filter(b=>b.end>Date.now());
+     const wanted=data.find(b=>batchID(b)===pick);
+     const current=wanted||(!pick&&valid.length===1?valid[0]:null);
+     if(current)select.value=batchID(current);
+     if(changeTime&&!manualTime&&current)setTime(current);
+     caption();
+   }
+   async function loadRounds(){
+     if(loading||review||running)return;
+     const btn=$('#loadRounds'),ctrl=new AbortController();
+     loading=ctrl;btn.disabled=true;$('#arm').disabled=true;
+     const timeout=setTimeout(()=>ctrl.abort(),12000);
+     try{
+       guardGate(root);
+       let data;
+       if(stage==='entry'){
+         const link=entryLink(root);
+         if(actionBudget()>0||Date.now()-(activity.lastRead||0)<2000)throw Error('请稍后再读取轮次时间。');
+         msg('正在从学校的「进入选课」链接读取轮次，仅查询这一次。');
+         activity.lastRead=Date.now();activity.times.push(Date.now());
+         const res=await fetch(link.href,{method:'GET',credentials:'same-origin',mode:'same-origin',redirect:'error',cache:'no-store',signal:ctrl.signal});
+         if(!res.ok){if(res.status===429)activity.until=Date.now()+60000;throw Error('读取轮次失败（'+res.status+'），请在学校页面核对。')}
+         const html=await res.text();
+         if(disposed||loading!==ctrl)return;
+         const copy=new DOMParser().parseFromString(html,'text/html');
+         for(const e of copy.querySelectorAll('script,style,noscript'))e.remove();
+         if(/请先登录|重新登录|登录失效|验证码|频繁|访问受限|系统繁忙/.test(flat(copy.body.textContent))||copy.querySelector('input[type=password]'))
+           throw Error('学校要求登录或限制了访问，请在教务页面检查。');
+         data=readRounds(copy,true);
+       }else if(stage==='list')data=readRounds(root);
+       else data=[liveRound(root)].filter(Boolean);
+       const old=$('#round').value;
+       setRounds(data,old,true);save();
+       if(old&&!roundChoice())msg('原轮次不在新列表中，请重新选择并核对时间。',true);
+       else msg(data.length?'已读取 '+data.length+' 个轮次。已开放的轮次留空时间即可立即进入。':'暂未找到轮次，可先输入开选时间。');
+     }catch(e){msg(e.name==='AbortError'?'读取轮次超时，可先手填时间。':e.name==='TypeError'?'学校暂未返回轮次，可先手填时间或进入轮次页。':e.message,true)}
+     finally{clearTimeout(timeout);loading=null;btn.disabled=false;$('#arm').disabled=false}
+   }
+   function unlock(){
+     releaseLock?.();releaseLock=null;
+   }
+   function reset(s,error=false){
+     clearTimeout(tickId);clearTimeout(hopId);clearPass();unlock();review=null;running=null;
+     $('#decision').hidden=$('#countdown').hidden=$('#cancel').hidden=true;
+     $('main').dataset.state='edit';setTitle('提前填课 · 2.5.1');$('details').open=true;
+     $('#mode').value='preview';
+     displayItems();caption();msg(s,error);save();
+     $('#report').scrollIntoView({block:'nearest'});
+   }
+   function prepare(){
+     if(running||review||loading)return;
+     if(editing>=0||form().word||form().teacher||form().group){if(!addItem())return}
+     if(!items.length){msg('请先输入至少一门课。',true);$('#planWord').focus();return}
+     try{
+       guardGate(root);
+       const date=$('#when'),now=Date.now(),b=roundChoice();
+       if(stage==='center'&&!b)throw Error('暂未识别本轮时间，请在选课轮次页重新核对。');
+       if(!b&&rounds.length>1)throw Error('多个轮次可选，请先指定一个轮次。');
+       if(!date.value&&!b)throw Error('请先读取轮次时间或手动填写开始时间。');
+       if(!date.validity.valid)throw Error('请填写完整的北京时间。');
+       let at=date.value?bjParse(date.value):now;
+       if(!Number.isFinite(at))throw Error('请检查日期和时间。');
+       if(at<now-60000&&(!b||at!==b.begin))throw Error('填写的时间已过，请清空时间立即开始，或另选时间。');
+       at=Math.max(at,now,b?.begin||0);
+       if(b&&at>=b.end)throw Error('预约时间已超过本轮结束时间。');
+       const h={at,mode:$('#mode').value,seconds:$('#period').valueAsNumber,items:items.map(x=>({...x})),
+         round:b?roundInfo(b):{name:'',term:'',begin:0,end:at+150000},rechecks:0};
+       if(!ticketValid(h))throw Error('查询间隔请填 1 秒以上的整数，检查清单是否完整。');
+       if(!navigator.locks||!crypto.randomUUID)throw Error('当前浏览器无法防止多页重复预约，请使用新版 Edge。');
+       sessionStorage.setItem(entryKey,sessionStorage.getItem(entryKey)||'{}');
+       void localStorage.getItem(leaseKey);
+       save();review=h;
+       $('main').dataset.state='locked';$('#decision').hidden=false;
+       $('#recap').textContent=planModes[h.mode]+' · '+items.length+' 项';
+       $('#detailsGate').textContent=(b?b.name:'到点仅匹配唯一开放轮次')+' · '+(at>now?shortTime(at)+' 北京时间':'确认后立即开始')+' · 间隔 '+h.seconds+' 秒';
+       $('#policy').textContent=h.mode==='preview'?'只核对班级与余量，不提交选课。':
+         (h.mode==='ordered'?'按清单顺序，前一门成功或已选后继续。':'多门课依次监控，有余量就尝试。')+
+         '确认后将自动点击学校的选课按钮，明确失败才重试。校方弹窗和验证码请手动处理。';
+       $('#commit').textContent=h.mode==='preview'?'确认只查一轮':'确认自动选课';
+       setTitle('核对预约');msg('请核对课程、班级、栏目和时间。未确认前不会启动。');
+       $('main').scrollTop=0;$('#subjects').scrollTop=0;
+     }catch(e){msg(e.message,true);$('#report').scrollIntoView({block:'nearest'})}
+   }
+   function dismiss(){
+     if(!review||running)return;
+     review=null;$('#decision').hidden=true;$('main').dataset.state='edit';setTitle('提前填课 · 2.5.1');msg(hint);
+   }
+   function detach(){
+     disposed=true;clearTimeout(tickId);clearTimeout(hopId);clearTimeout(clockId);
+     loading?.abort();unlock();window.removeEventListener('pagehide',leave);window.removeEventListener('pageshow',restore);
+     root.removeEventListener('click',manual,true);host.remove();
+   }
+   function manual(e){
+     if(!e.isTrusted||!running||e.composedPath().includes(host))return;
+     const el=e.target.closest?.('a,button,[onclick],input,[role=button]');
+     if(el)reset('检测到手动切换，预约已取消，清单仍保留。',true);
+   }
+   function leave(){
+     clearTimeout(tickId);clearTimeout(hopId);clearTimeout(clockId);unlock();loading?.abort();
+     if(running&&!running.hopping)clearPass();
+     running=null;
+   }
+   function restore(e){
+     if(!e.persisted||disposed)return;
+     refreshClock();reset('已经返回入口。旧预约不会重新执行，请核对后重新预约。');
+   }
+   function scheduleTick(ms){
+     clearTimeout(tickId);
+     tickId=setTimeout(tick,Math.max(ms,1));
+   }
+   function countdown(ms){
+     const secs=Math.max(0,Math.ceil(ms/1000));
+     return [Math.floor(secs/3600),Math.floor(secs/60)%60,secs%60].map(n=>String(n).padStart(2,'0')).join(':');
+   }
+   function advance(h,stageTo,label,navigate){
+     guardGate(root);
+     const wait=actionBudget();
+     if(wait){scheduleTick(Math.min(1000,wait));return}
+     activity.times.push(Date.now());passPlan(h,stageTo);
+     h.hopping=true;
+     $('#remaining').textContent=label;
+     setTitle(label);msg('等待学校页面跳转。若需确认或验证，请在学校页面处理。');
+     hopId=setTimeout(()=>{if(stillHere()&&running===h)reset('学校未完成跳转，请检查弹窗和登录状态，未重复点击。',true)},20000);
+     navigate();
+   }
+   function tick(){
+     const h=running;
+     if(!h||h.hopping||!stillHere())return;
+     try{
+       const now=Date.now(),left=h.at-now;
+       if(left>0){
+         const diff=countdown(left);
+         $('#remaining').textContent=diff;setTitle('距开始 '+diff);
+         scheduleTick(Math.min(left,Math.max(30,left%1000||1000)));return;
+       }
+       if(-left>=150000)throw Error('预约时间已过，可能发生休眠或延时，请重新确认。');
+       if(now>=h.round.end)throw Error('预约轮次已经结束，请核对学校时间。');
+       guardGate(root);
+       if(stage==='entry'){
+         const link=entryLink(root);
+         advance(h,'list','进入选课轮次',()=>link.click());return;
+       }
+       if(stage==='center'){
+         if(!assertRound(root,h))throw Error('暂未识别轮次，未进入选课。');
+         // Wait for the lock to be released before the in-page runner claims it.
+         const done=lockDone;
+         unlock();running=null;detach();done.then(()=>inside(h));return;
+       }
+       const all=readRounds(root);
+       const matches=all.filter(b=>h.round.name?batchID(b)===batchID(h.round):b.begin<=now&&now<b.end);
+       if(matches.length>1)throw Error('有多个符合条件的轮次，请在下拉框指定一个轮次。');
+       if(!matches.length&&all.length&&h.round.name&&all.some(b=>tight(b.name)===tight(h.round.name)))
+         throw Error('轮次时间或学期已变更，请重新核对。');
+       const row=matches[0];
+       if(row?.ambiguous)throw Error('存在多个「进入选课」按钮，请手动核对轮次。');
+       if(row?.button&&row.begin<=now&&now<row.end){
+         h.round=roundInfo(row);
+         advance(h,'center','进入学生选课',()=>row.button.click());return;
+       }
+       if(h.rechecks>=3)throw Error('入口尚未开放或轮次不匹配。已停止刷新，请核对学校页面。');
+       if(!h.nextCheck){
+         // A pre-open round list can be a static page. Refresh it once at
+         // opening and back off if the server has not enabled the button yet.
+         const delay=h.rechecks===0&&!h.issued?0:[1800,5000,12000][h.rechecks];
+         h.nextCheck=now+delay;
+       }
+       if(h.nextCheck>now){
+         $('#remaining').textContent='等待学校开放';msg('入口尚不可点，'+Math.ceil((h.nextCheck-now)/1000)+' 秒后更新轮次。');
+         scheduleTick(Math.min(1000,h.nextCheck-now));return;
+       }
+       if(actionBudget()){scheduleTick(actionBudget());return}
+       h.rechecks++;delete h.nextCheck;
+       advance(h,'list','更新轮次 '+h.rechecks+'/3',()=>root.defaultView.location.reload());
+     }catch(e){reset(e.message||'无法自动进入选课，请手动核对。',true)}
+   }
+   function begin(h){
+     if(running||!h)return;
+     running=h;review=null;$('#decision').hidden=true;$('main').dataset.state='locked';
+     $('#countdown').hidden=$('#cancel').hidden=false;$('#cancel').textContent='取消预约';
+     $('#remaining').textContent='准备中';
+     $('#deadline').textContent=planModes[h.mode]+' · '+shortTime(h.at)+' 北京时间';
+     msg('保持登录、页面开启和电脑唤醒。等待期间不轮询学校。刷新会取消倒计时。');
+     $('main').scrollTop=0;
+     lockDone=navigator.locks.request('haida-course-selection-active',{ifAvailable:true},lock=>{
+       if(!stillHere()||running!==h)return;
+       if(!lock)throw Error('另一个选课标签正在运行，请先停止那个任务。');
+       return new Promise(resolve=>{releaseLock=resolve;tick()});
+     }).catch(e=>{if(stillHere()&&running===h)reset(e.message,true)});
+   }
+   function refreshClock(){
+     clearTimeout(clockId);
+     $('#clock').textContent='北京 '+shortTime(Date.now()).slice(-8);
+     if(!disposed)clockId=setTimeout(refreshClock,1000-Date.now()%1000+5);
+   }
+   for(const [key,title] of Object.entries(sections))option($('#area'),key,title);
+   for(const [key,title] of Object.entries(planModes))option($('#mode'),key,title);
+   $('#where').textContent=({entry:'入口选择',list:'选课轮次',center:'学生选课'})[stage];
+   $('#loadRounds').textContent=stage==='entry'?'读取轮次时间':'重新识别轮次';
+   const old=Array.isArray(draft.items)&&draft.saved>Date.now()-86400000;
+   if(!old){draft={};selected='';manualTime=false}
+   items=draft.items||[];
+   $('#period').value=draft.seconds||'2';$('#when').value=draft.time||'';
+   showForm(draft.form||blank(),draft.editing??-1);displayItems();
+   try{
+     const data=stage==='entry'?draft.rounds||[]:stage==='list'?readRounds(root):[liveRound(root)].filter(Boolean);
+     setRounds(data,stage==='center'?'':selected,true);
+     msg(selected&&!roundChoice()&&stage!=='center'?'原轮次已变化，请重新核对。':hint);
+   }catch(e){setRounds([]);msg(e.message,true)}
+   setTitle('提前填课 · 2.5.1');
+   $('#loadRounds').onclick=loadRounds;
+   $('#area').onchange=()=>{$('#custom').hidden=$('#area').value!=='custom';save()};
+   $('#when').oninput=()=>{manualTime=true};
+   $('#round').onchange=()=>{setTime(roundChoice());caption();save()};
+   $('#useTime').onclick=()=>{setTime(roundChoice());save();msg($('#when').value?'已填入学校开选时间。':'本轮已开放，留空表示确认后立即开始。')};
+   $('#addPlan').onclick=addItem;
+   $('#undoEdit').onclick=()=>{showForm();displayItems();save()};
+   $('#resetList').onclick=()=>{
+     if(review||running)return;
+     items=[];showForm();displayItems();save();msg('预约清单已清空，学校的已选课程不受影响。');
+   };
+   $('#arm').onclick=prepare;$('#rework').onclick=dismiss;
+   $('#commit').onclick=()=>begin(review);
+   $('#cancel').onclick=()=>reset('已取消预约，保留清单。若学校页面已跳转，请核对当前状态。');
+   ui.addEventListener('input',save);ui.addEventListener('change',save);
+   for(const k of ['word','teacher','group','custom'])field(k).onkeydown=e=>{
+     if(e.key==='Enter'&&!e.isComposing){e.preventDefault();addItem()}
+   };
+   if(inside){
+     $('#backCenter').hidden=false;$('#backCenter').onclick=()=>{if(!running){save();detach();inside(null)}};
+   }
+   window.addEventListener('pagehide',leave);window.addEventListener('pageshow',restore);
+   root.addEventListener('click',manual,true);
+   refreshClock();
+   if(pending?.error)reset(pending.error,true);
+   else if(pending){
+     items=pending.items;displayItems();
+     if(navigator.locks)begin(pending);else reset('无法锁定当前标签，已停止。',true);
+   }
+   return detach;
+ }
+
  // React to portal tab switches and frame navigation without refreshing the page.
- if(isCourse(document))init(document);
+ if(isCourse(document)||phaseOf(document)==='entry')routePanel(document);
  else if(/\/jsxsd\/framework\//i.test(location.pathname)){
    const hint=document.createElement('div');
    hint.style.cssText='position:fixed;right:12px;top:42px;z-index:2147483645';
@@ -56,11 +596,11 @@
      dispose?.();
      current=root;
      hint.hidden=!!root;
-     dispose=root?init(root):null;
+     dispose=root?routePanel(root):null;
    }
    syncPortal();
  }
- function init(root){
+ function init(root,handoff=null){
   const host=document.createElement('div');
   host.style.cssText='position:fixed;right:12px;top:28px;z-index:2147483646';
   document.body.append(host);
@@ -164,7 +704,7 @@
     @media(max-width:365px){#quick button{display:block;padding:4px 7px}}
     .sep{border-top:1px solid #dfebeb;margin:9px 0}
   </style>
-  <details open><summary>海大选课助手 · 2.4.0</summary>
+  <details open><summary>海大选课助手 · 2.5.1</summary>
   <main>
     <div id="running" hidden><b id="progress"></b><button id="pause">停止</button></div>
     <section id="review" hidden aria-label="核对选课顺序">
@@ -175,6 +715,7 @@
       <div class="line"><button id="backEdit">返回修改</button><button id="batchYes">确认并开始选课</button></div>
     </section>
     <section id="lookup" aria-label="搜索课程">
+      <button id="gateReopen" hidden style="width:100%;margin:0 0 8px;background:#e5f3f1;color:#075859">提前填课 · 预约开选</button>
       <div class="line scopeHead"><label for="scope">选课栏目</label><span id="found" aria-live="polite">正在识别栏目</span></div>
       <div class="scopeRow">
         <select id="scope" aria-label="选课栏目"><option value="">当前栏目</option></select>
@@ -254,7 +795,7 @@
     if(!isCourse(d))return [];
     // The upper schedule and the credit summary may contain course-type legends.
     const frame=d.defaultView?.frameElement;
-    if(frame?.id==='selectNum'||frame?.id==='selectTable'&&frame.ownerDocument.querySelector('iframe#selectBottom'))return [];
+    if(/\/xsxk\/(?:selectNum|selectTable)\/?$/i.test(d.location.pathname)||frame?.id==='selectNum'||frame?.id==='selectTable'&&frame.ownerDocument.querySelector('iframe#selectBottom'))return [];
     const found=[],seen=new Set();
     for(const el of d.querySelectorAll(candidate)){
       if(!el.isConnected||el.closest(notMenu)||!visible(el)||el.closest('[hidden],[aria-hidden=true]'))continue;
@@ -270,7 +811,7 @@
       if(!trustedNav&&!wrap.matches('[role=tab]')&&!wrap.closest('[role=navigation]')&&
          (!/选课|选修课|公选课|跨专业/.test(name)||wrap.closest('.legend,.layui-form-select,.select2-container,[role=listbox]')))continue;
       const separate=wrap.matches('li,[role=tab]')||!!trustedNav||!!wrap.closest('[role=navigation]');
-      if(!name||name.length>36||forbidden.test(raw)||/^(?:选课|选择|选中|加课|选|全部|首页|返回|下一页|上一页|当前栏目|学生选课|抢课|确定选课|立即选课|已满)$/.test(name))continue;
+      if(!name||name.length>36||/[（(](?:不)?控制[）)]$/.test(raw)||forbidden.test(raw)||/^(?:选课|选择|选中|加课|选|全部|首页|返回|下一页|上一页|当前栏目|学生选课|抢课|确定选课|立即选课|已满)$/.test(name))continue;
       // The school also uses short tab names such as 体育、艺术、通识.
       const siblingCourseTabs=trustedNav&&[...trustedNav.children].some(c=>legacyName.has(labelOf(c))||labelOf(c)==='选课学分情况');
       const schoolTab=siblingCourseTabs&&wrap.matches('li,[role=tab]')&&
@@ -403,7 +944,7 @@
         left===0?'已满':!enabled(action)||/已满|不可选|未开放|未开始|退课|退选/.test(value('操作'))?'暂不可选':'可选';
       const state=status+(Number.isSafeInteger(left)?' · 余量 '+left:'');
       const tone=conflict?'bad':status==='可选'||chosen?'good':'';
-      rows.push({d,tr,action,code,name,teacher,kind,identity,ref,label,detail,state,tone,chosen,ready:status==='可选',conflict});
+      rows.push({d,tr,action,code,name,teacher,group,classNo:value('教学班号'),kind,identity,ref,label,detail,state,tone,chosen,ready:status==='可选',conflict});
     }
     return rows;
   }
@@ -505,7 +1046,7 @@
           (r.type!=='attributes'||r.target.matches?.('iframe,frame,li,[role=tab],button,a,[role=tablist],ul,[role=button]')||r.target.closest?.(navArea)||r.target.querySelector?.('iframe,frame,.layui-tab-title,[role=tablist]'))))
           scheduleScan();
       });
-      observe.observe(d.documentElement||d,{childList:true,subtree:true,characterData:true,attributes:true,
+      observeDoc(observe,d,{childList:true,subtree:true,characterData:true,attributes:true,
         attributeFilter:['class','style','disabled','hidden','aria-hidden','aria-disabled','aria-selected','aria-current','title']});
       const onload=e=>{if(e.target?.matches?.('iframe,frame'))scheduleScan()};
       d.addEventListener('load',onload,true);
@@ -690,6 +1231,9 @@
     for(const id of ['keyword','teacher','scope','search','scan','publicScope','majorScope','nextScope'])$('#'+id).disabled=!!active||reviewing;
     $('#cancelSearch').hidden=!active?.search;
     $('#lookup').hidden=live||reviewing;
+    const editablePlan=targets.length>0&&targets.every(t=>t.planned&&!t.attempts&&!t.done&&!t.review);
+    $('#gateReopen').hidden=phaseOf(root)!=='center'||!editable||targets.length>0&&!editablePlan;
+    $('#gateReopen').textContent=editablePlan?'修改预约清单':'提前填课 · 预约开选';
     targetButtons();
     queue.replaceChildren();
     targets.forEach((t,i)=>{
@@ -707,7 +1251,7 @@
         display();status('已移除助手内的目标，校方选课不受影响。','待机')
       }};
       tools.append(up,down,del);line.append(node('strong',(i+1)+'. '+t.label),tools);
-      card.append(line,node('small',[tabs.get(t.kind),t.code,t.detail].filter(Boolean).join(' · ')),
+      card.append(line,node('small',t.spec?[t.spec.area==='custom'?t.spec.custom:sections[t.spec.area],t.spec.teacher,t.spec.group].filter(Boolean).join(' · '):[tabs.get(t.kind),t.code,t.detail].filter(Boolean).join(' · ')),
         node('small',t.state+(t.attempts?' · 已尝试 '+t.attempts+' 次':'')));
       queue.append(card);
     });
@@ -910,6 +1454,7 @@
   }
   function finish(message,mode='已停止'){
     const run=active;active=null;
+    if(run?.transferring&&!run.leaving)clearPass();
     run?.controller.abort();
     if(run?.search)searchHint(message,mode==='需检查');
     if(run?.pending){
@@ -939,12 +1484,14 @@
     if(activity.blockedUntil>Date.now())throw Error('学校曾提示操作频繁，保护暂停中。请稍后手动重启。');
     if(location.href!==run.page||!docs(document).includes(root))throw Error('选课页面已经切换。');
     for(const d of uniqueDocs()){
+      if(!run.bound.has(d))guard(run,d);
       if(/登录/.test(d.title)||many(d,'input[type=password],input[placeholder*="验证码"]').length)
         throw Error('需要登录或完成验证，请手动处理。');
       const body=d.body?.textContent;
       if(body&&body.length<500&&!d.querySelector('table#dataView'))flagWarning(run,d.body.innerText);
     }
     for(const el of listOfMessages())flagWarning(run,text(el));
+    if(run.verified&&!assertRound(root,run.handoff))throw Error('选课轮次无法核对，已停止。');
     if(run.warning)throw Error(run.warning);
   }
   function wait(run,ms,wakeOnChange=false){
@@ -1024,7 +1571,7 @@
     run.firstPage=null;
   }
   function guard(run,d){
-    if(run.bound.has(d))return;
+    if(!d?.defaultView||run.bound.has(d))return;
     run.bound.add(d);
     // Keep the site's alert visible. Remember a short-lived warning even when
     // it vanishes before the next poll. Remove the listener after receipt hooks.
@@ -1057,7 +1604,7 @@
         }
       }
     });
-    warnings.observe(d.body||d.documentElement,{childList:true,characterData:true,subtree:true});
+    observeDoc(warnings,d,{childList:true,characterData:true,subtree:true});
     const manual=e=>{
       if(!e.isTrusted||active!==run||e.composedPath().includes(host))return;
       const element=e.target.closest?.('button,a,span,li,input,select,[role=button]');
@@ -1211,6 +1758,131 @@
   }
   // Only consecutive backups can share a freshly verified first page.
   // Never carry a result through a submission, another section, or a new round.
+  // Pre-open targets have no server-side class reference yet. Bind a target
+  // once, only after all relevant result pages prove there is exactly one class.
+  const groupKey=s=>tight(s).replace(/^分组/,'').replace(/^0+(?=\d+$)/,'');
+  function fitsSpec(x,r){
+    const teacher=flat(x.teacher),group=flat(x.group);
+    return (matchCode(r.code)===matchCode(x.word)||flat(r.name)===flat(x.word))&&
+      (!teacher||flat(r.teacher)===teacher||r.teacher.split(/[,、，;；]/).some(t=>flat(t)===teacher))&&
+      (!group||!!r.group&&groupKey(group)===groupKey(r.group)&&!!groupKey(group)||!!r.classNo&&matchCode(group)===matchCode(r.classNo));
+  }
+  function scopePlan(x,map){
+    const keys=sectionKeys(map);
+    if(x.area==='@auto'){
+      if(!keys.length)throw Error('目前没有可用的选课栏目。');
+      return keys;
+    }
+    if(x.area==='custom'){
+      const hits=keys.filter(k=>tight(tabs.get(k))===tight(x.custom));
+      if(hits.length!==1)throw Error('无法唯一定位「'+x.custom+'」，请核对开放情况和栏目全名。');
+      return hits;
+    }
+    return [chooseKind(x.area,map)];
+  }
+  async function waitForCenter(run){
+    const start=Date.now(),h=run.handoff;
+    let seenAt=0,last='';
+    for(;;){
+      check(run);
+      if(blocked())throw Error('学校弹窗需要手动处理，尚未开始预约查询。');
+      const verified=assertRound(root,h),map=syncMenu();
+      const keys=sectionKeys(map),now=Date.now();
+      if(verified&&keys.length){
+        const key=JSON.stringify(keys);
+        if(last!==key){last=key;seenAt=now}
+        let ready=true;
+        for(const t of targets)if(t.spec){
+          try{scopePlan(t.spec,map)}catch{ready=false}
+        }
+        if(ready&&now-seenAt>=180){run.verified=true;return}
+        if(now-start>=22000){
+          for(const t of targets)if(t.spec)scopePlan(t.spec,map);
+          throw Error('栏目仍在切换，请核对学校页面。');
+        }
+      }else{last='';seenAt=0}
+      status(!verified?'正在核对学校显示的轮次和起止时间…':keys.length?'正在等待预约的栏目开放…':'轮次已核对，等待可点的选课栏目…','预约已带入');
+      if(now-start>=22000)throw Error(verified?'学校未显示可用的选课栏目。请核对选课阶段，清单已保留。':'未读到学校的轮次名称与时间，未发起查询。');
+      // Some opening pages only show the static credit summary. One refresh
+      // before any action is safe here, but never reload an in-flight selection.
+      if(verified&&!keys.length&&now-start>=8000&&!h.refreshed&&!run.actions&&h.canRefresh&&
+        root===document&&phaseOf(root)==='center'&&new URL(location.href).searchParams.has('jx0502zbid')&&
+        !actionBudget()&&docs(root).some(d=>/\/selectBottom\/?$/i.test(d.location.pathname)&&
+          [...d.querySelectorAll('li')].some(e=>visible(e)&&tight(e.innerText)==='选课学分情况'))){
+        for(const d of uniqueDocs())guardGate(d);
+        h.refreshed=true;activity.times.push(now);passPlan(h,'center');
+        run.transferring=true;status('只显示学分情况，更新一次学生选课页。','等待栏目');
+        root.defaultView.location.reload();
+        await wait(run,20000);clearPass();throw Error('学生选课页未能完成更新。');
+      }
+      await wait(run,verified&&keys.length?100:250);
+    }
+  }
+  async function locatePlanned(run,t){
+    const spec=t.spec,scopeList=scopePlan(spec,syncMenu());
+    let hit=null,hitPage=0;
+    run.firstPage=null;
+    for(const kind of scopeList){
+      check(run);
+      const d=await switchTo(run,{kind});
+      await pace(run,'预约匹配 · '+spec.word+' · '+tabs.get(kind));ensureList(run,d);
+      const fields=searchFields(d);
+      const teacher=fields.teacher&&!/[,，、;；\n]/.test(spec.teacher)?spec.teacher:'';
+      setField(fields.code,spec.word);setField(fields.teacher,teacher);
+      if(!await redraw(run,d,fields.button,'预约查询'))return {retry:true};
+      let expected=1;
+      if(pageNumber(d)!==1){
+        await pace(run,'预约匹配 · 回到首页');ensureList(run,d);
+        if(!await redraw(run,d,d.querySelector('#dataView_first'),'回到首页'))return {retry:true};
+      }
+      for(;;){
+        ensureList(run,d);checkSearchValues(d,spec.word,teacher);
+        if(pageNumber(d)!==expected)throw Error('分页发生变化，无法核对预约班级。');
+        run.filter={code:spec.word,teacher};
+        const rows=read(d);
+        for(const r of rows.filter(r=>fitsSpec(spec,r))){
+          if(hit){
+            update(t,'匹配到多个班级，请补充教师、分组或栏目','bad');
+            throw Error('「'+spec.word+'」匹配到多个班级：'+hit.label+' / '+r.label+'。请补充分组或栏目，不会任选一班。');
+          }
+          hit=r;hitPage=expected;
+        }
+        const next=d.querySelector('#dataView_next');
+        if(!enabled(next)){
+          const pageNums=many(d,'#dataView_paginate a').map(e=>+text(e)).filter(Number.isSafeInteger);
+          const info=text(d.querySelector('#dataView_info')).replace(/,/g,'').match(/(?:到|至)\s*(\d+).*?共\s*(\d+)/);
+          if(pageNums.some(n=>n>expected)||info&&+info[1]<+info[2])throw Error('还有未核对的结果页，无法确认唯一班级。');
+          break;
+        }
+        if(!rows.length||expected>=50)throw Error('查询结果过多或分页异常，请细化预约条件。');
+        await pace(run,'预约核对第 '+(++expected)+' 页');ensureList(run,d);
+        if(!await redraw(run,d,next,'预约翻页'))return {retry:true};
+      }
+    }
+    if(!hit){
+      t.misses=(t.misses||0)+1;
+      if(t.misses>=3&&!run.preview)throw Error('连续三次未找到「'+spec.word+'」，请核对完整课名、编号、教师和分组。');
+      return {miss:true};
+    }
+    const current=scopePlan(spec,syncMenu());
+    if(current.length!==scopeList.length||current.some(x=>!scopeList.includes(x)))throw Error('查询中栏目发生变化，请重新核对。');
+    const {code,teacher,kind,identity,ref,label,detail,state,tone,name}=hit;
+    const sameCourse=targets.filter(x=>x!==t&&(x.code===code||x.spec&&matchCode(x.spec.word)===matchCode(spec.word)));
+    if(sameCourse.some(x=>x.review))throw Error('同一课程已有待核对项，请先查看学校结果。');
+    for(const other of sameCourse)if(other.spec)other.code=code;
+    Object.assign(t,{code,teacher,kind,identity,ref,label,detail,state,tone,name,spec:null});
+    note('已精确匹配 '+label+' · '+tabs.get(kind));display();
+    if(sameCourse.some(x=>x.done||x.identity===identity)){
+      t.done=true;update(t,'同一课程已处理或重复班级，未重复提交','good');return {skip:true};
+    }
+    if(hit.tr.isConnected&&docs(root).includes(hit.d)&&getKind(hit.d)===kind&&pageNumber(hit.d)===hitPage&&
+       run.filter?.code===spec.word&&Date.now()-run.freshAt<=1400){
+      return {r:hit,page:hitPage};
+    }
+    if(run.preview)return {r:hit,page:hitPage};
+    return locate(run,t);
+  }
+
   function canShare(page,d,t,teacher){
     return !!page&&page.d===d&&page.code===t.code&&page.teacher===teacher&&
       page.kind===t.kind&&page.identity!==t.identity&&Date.now()-page.drawn<=900&&
@@ -1348,7 +2020,7 @@
     }
     for(const domain of uniqueDocs()){
       const obs=new MutationObserver(sample);
-      obs.observe(domain.body||domain.documentElement,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['style','class']});
+      observeDoc(obs,domain,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['style','class']});
       observers.push(obs);
     }
     try{
@@ -1421,7 +2093,7 @@
     try{
       if(run.fast)for(const doc of uniqueDocs()){
         const observer=new MutationObserver(()=>{if(!blocked())run.wake?.()});
-        observer.observe(doc.body||doc.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['class','hidden','style','open']});
+        observeDoc(observer,doc,{childList:true,subtree:true,attributes:true,attributeFilter:['class','hidden','style','open']});
         watchers.push(observer);
       }
       while(blocked()){await wait(run,180,run.fast);check(run)}
@@ -1438,6 +2110,7 @@
       status('倒计时 '+Math.ceil(ms/1000)+' 秒 · '+(run.auto?'自动选课':'仅提醒'),'定时等待');
       await wait(run,Math.min(ms,1000));check(run);
     }
+    if(run.handoff)await waitForCenter(run);
     let round=0;
     for(;;){
       check(run);
@@ -1458,7 +2131,8 @@
         run.chain=false;
         run.visited.add(t.code);
         focusTarget(run,t);
-        const result=await locate(run,t);
+        const result=t.spec?await locatePlanned(run,t):await locate(run,t);
+        if(result.skip)continue;
         check(run);
         if(result.retry){deferBusy(run,t);continue}
         t.errors=0;t.retryAt=0;
@@ -1527,7 +2201,7 @@
       await wait(run,50);
     }
   }
-  function start(preview,batch=false){
+  function start(preview,batch=false,fromGate=null){
     if(active||reviewing)return;
     clearAlert();closeResults();
     try{
@@ -1536,6 +2210,7 @@
       for(const t of targets){t.errors=0;t.retryAt=0}
       const run={controller:new AbortController(),page:location.href,bound:new WeakSet(),interval:seconds*1000,
         fast:$('#fast').checked,nextSwitch:0,holdUntil:0,visited:new Set(),
+        handoff:fromGate||(targets.some(t=>t.planned)&&boundPlan?{...boundPlan,canRefresh:false}:null),
         preview,batch,auto,next:0,start,actions:0,phase:'准备查询'};
       active=run;display();
       for(const d of uniqueDocs())guard(run,d);
@@ -1552,15 +2227,46 @@
         if(active!==run||e===aborted)return;
         finish('已停止 · '+e.message+(run.pending?' 请先核对选课结果。':''),'需检查');
       });
-    }catch(e){status(e.message,'请检查');$('output').scrollIntoView({block:'nearest'})}
+    }catch(e){
+      if(active)finish('页面尚未就绪，已停止。请等待学校页面加载后重试。'+e.message,'需检查');
+      else status(e.message,'请检查');
+      $('output').scrollIntoView({block:'nearest'});
+    }
   }
   $('#preview').onclick=()=>start(true);
   $('#run').onclick=()=>start(false);
   $('#stop').onclick=()=>{clearAlert();finish(active?.pending?'已停止。已发出的选课请求无法撤回，请核对结果。':'已停止，保留队列。')};
-  const leave=()=>{clearAlert();if(active)finish('已离开选课页面')};
+  const leave=()=>{clearAlert();if(active){active.leaving=true;finish('已离开选课页面')}};
   window.addEventListener('pagehide',leave);
+  let closePlanner, boundPlan=null;
+  const planButton=$('#gateReopen');
+  function importPlan(h){
+    host.hidden=false;closePlanner=null;
+    if(!h)return;
+    if(h.error){status(h.error,'预约已暂停');return}
+    if(active||reviewing||targets.length){status('有未处理的队列，未覆盖原来的任务。','预约已暂停');return}
+    if(!ticketValid(h)){status('预约清单不完整，请重新输入。','预约已暂停');return}
+    boundPlan=h;
+    for(const spec of h.items){
+      targets.push({spec,planned:true,code:'预约 '+matchCode(spec.word),teacher:spec.teacher,kind:spec.area,
+        label:spec.word,detail:'',state:'待核对班级',tone:'',attempts:0,done:false});
+    }
+    $('#seconds').value=String(h.seconds);$('#date').value='';
+    $('#fast').checked=true;$('#auto').checked=h.mode==='watch';
+    display();start(h.mode==='preview',h.mode==='ordered',h);
+  }
+  planButton.onclick=()=>{
+    if(active||reviewing||targets.some(t=>!t.planned||t.attempts||t.done||t.review))return;
+    host.hidden=true;
+    closePlanner=openPlanner(root,'center',h=>{
+      if(h){targets.length=0;boundPlan=null}
+      importPlan(h);
+    });
+  };
   refreshNav();
   display();
-  return ()=>{stopNav();leave();window.removeEventListener('pagehide',leave);host.remove()};
+  if(handoff)importPlan({...handoff,canRefresh:true});
+
+  return ()=>{closePlanner?.();stopNav();leave();window.removeEventListener('pagehide',leave);host.remove()};
  }
 })();

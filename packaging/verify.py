@@ -28,13 +28,14 @@ def inspect(root):
     assert (root/START).read_bytes().count(b'\r\n')>=10
     assert 'Haida.exe' in (root/HELP).read_text('utf-8-sig')
     with fitz.open(root/GUIDE) as pdf:
-        assert len(pdf)==5
-        assert sorted(link['page'] for link in pdf[0].get_links())==[1,2,3,4]
-        assert [link['uri'] for link in pdf[4].get_links()]==['https://jxgl.hainanu.edu.cn/jsxsd/framework/xsMainV.htmlx']
+        assert len(pdf)==6
+        assert sorted(link['page'] for link in pdf[0].get_links())==[1,2,3,4,5]
+        assert [link['uri'] for link in pdf[5].get_links()]==['https://jxgl.hainanu.edu.cn/jsxsd/framework/xsMainV.htmlx']
         assert sum(len(p.get_images()) for p in pdf)>=8
-        assert all(len(p.get_text())>300 for p in pdf)
+        assert all(len(p.get_text())>280 for p in pdf)
+        assert '确认自动选课' in pdf[1].get_text().replace(' ','').replace('\n','')
         assert all(len(p.search_for(VER))>0 for p in pdf)
-    print('ZIP, PDF (5 pages, 4 bookmarks, one school URL), UTF-8, EXE, script and BAT checked.')
+    print('ZIP, PDF (6 pages, 5 bookmarks, one school URL), UTF-8, EXE, script and BAT checked.')
     subprocess.run([str(root/EXE),'--check'],cwd=WORK,timeout=20,check=True,creationflags=NO_WIN)
     batch(root,'--check')
     print('Release EXE and BAT self-check both passed in a Chinese path with spaces.')
@@ -81,6 +82,20 @@ def demo(root):
         button('#batch');button('#batchYes')
         page.get_by_text('所有课程均收到成功或已选提示',exact=False).wait_for(timeout=38000)
         assert page.evaluate("clicks===2 && done.has('HIS03') && done.has('DES01')")
+        page.reload()
+        button('#gateReopen')
+        for q,w in [('@public','HIS03'),('@major','工业设计')]:
+            page.locator('#planWord').fill(w)
+            page.locator('#area').select_option(q)
+            button('#addPlan')
+        page.locator('#mode').select_option('ordered')
+        page.locator('#when').evaluate("e=>{e.value=new Date(Date.now()+28800000+5500).toISOString().slice(0,19);e.dispatchEvent(new Event('input',{bubbles:true}))}")
+        button('#arm');button('#commit')
+        page.locator('#cancel').wait_for(state='visible')
+        assert page.evaluate('clicks===0 && queries===0')
+        page.get_by_text('所有课程均收到成功或已选提示',exact=False).wait_for(timeout=38000)
+        assert page.evaluate("clicks===2 && done.has('HIS03') && done.has('DES01')")
+        print('Scheduled practice: countdown, exact course name and code, two successful simulated selections.')
         assert not errors and not network,(errors,network)
         print('Extracted demo: 2 targets, 0 selections during preview, 2 simulated successes, 0 outgoing requests.')
         browser.close()

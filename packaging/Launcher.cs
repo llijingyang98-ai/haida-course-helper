@@ -12,8 +12,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("海大选课助手")]
 [assembly: AssemblyDescription("海大选课助手 Windows 启动器 · 个人工具")]
 [assembly: AssemblyProduct("海大选课助手")]
-[assembly: AssemblyVersion("2.4.0.0")]
-[assembly: AssemblyFileVersion("2.4.0.0")]
+[assembly: AssemblyVersion("2.5.1.0")]
+[assembly: AssemblyFileVersion("2.5.1.0")]
 
 namespace Haida {
     internal static class App {
@@ -189,7 +189,7 @@ namespace Haida {
         bool warning;
         internal Launcher() {
             AutoScaleMode=AutoScaleMode.None;
-            Text="海大选课助手  ·  2.4.0"; StartPosition=FormStartPosition.CenterScreen;
+            Text="海大选课助手  ·  2.5.1"; StartPosition=FormStartPosition.CenterScreen;
             Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             FormBorderStyle=FormBorderStyle.FixedSingle;
             MaximizeBox=false;DoubleBuffered=true;BackColor=Ink.Paper;
@@ -198,7 +198,7 @@ namespace Haida {
             Z=Math.Min(Z,Math.Min((area.Height-66)/440f,(area.Width-28)/692f));
             Z=Math.Max(.68f,Z);
             ClientSize=new Size(Px(692),Px(440));
-            Add("打开海大教务","使用 Microsoft Edge，登录后进入学生选课中心",0,30,146,632,86,"--open");
+            Add("打开海大教务","使用 Microsoft Edge，登录后可在入口提前填课",0,30,146,632,86,"--open");
             Add("离线演练","用虚构课程练习",1,30,248,202,98,"--demo");
             Add("图文教程","从添加到核对结果",2,245,248,202,98,"--guide");
             Add("复制油猴脚本","仅安装或更新时使用",3,460,248,202,98,"copy");
@@ -240,7 +240,7 @@ namespace Haida {
             using(var b=new SolidBrush(Ink.Navy))g.FillRectangle(b,0,0,692,121);
             Ink.Calendar(g,34,34,1);
             Ink.Label(g,"海大选课助手",109,25,29,Color.White,true);
-            Ink.Label(g,"Windows 版    /    个人工具    /    2.4.0",110,70,14,Color.FromArgb(179,218,210),false);
+            Ink.Label(g,"Windows 版    /    个人工具    /    2.5.1",110,70,14,Color.FromArgb(179,218,210),false);
             using(var p=new Pen(Color.FromArgb(72,127,131),2)){
                 for(int n=0;n<5;n++){
                     using(var r=Ink.Round(new RectangleF(489+n*32,39,23,42),6)){

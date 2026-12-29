@@ -12,7 +12,7 @@ from playwright.sync_api import sync_playwright
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-VER = '2.4.0'
+VER = '2.5.1'
 NAME = '海大选课助手-'+VER+'-Windows'
 WORK = Path(os.environ.get('KIT_TEMP', str(Path(tempfile.gettempdir())/('HaidaKit-'+VER.replace('.',''))))).resolve()
 OUT = Path(os.environ.get('KIT_OUT', str(ROOT.parent/'海大选课助手'))).resolve()
@@ -78,7 +78,26 @@ def compile_launcher():
     assert 'KIT_TEST' not in (FILES/EXE).read_bytes().decode('latin1')
     print('Compiled launcher. Four UI targets checked against an offline sink.')
 
+def opening_screens(browser):
+    # All school lookalikes and requests are local test fixtures.
+    sys.path.insert(0,str(ROOT))
+    from test_entry import Session
+    ex=Session(browser,scale=2)
+    ex.go()
+    ex.read()
+    ex.subject('HIS03','@public','唐老师','01')
+    ex.subject('工业设计','@major','齐老师','01')
+    ex.el('#mode').select_option('ordered')
+    ex.el('#planWord').evaluate('e=>e.blur()')
+    ex.el('details').screenshot(path=WORK/'early.png',animations='disabled')
+    ex.arm('ordered')
+    ex.el('#countdown').screenshot(path=WORK/'timer.png',animations='disabled')
+    ex.click('#cancel')
+    assert ex.el('#commit').is_hidden() and not ex.events()
+    ex.finish()
+
 def assets(browser):
+    opening_screens(browser)
     page=browser.new_page(viewport={'width':1500,'height':1500},device_scale_factor=2,locale='zh-CN')
     page.set_default_timeout(8000)
     errors=[]

@@ -663,4 +663,5 @@ def run(p):
     check('no uncaught errors',not errs)
     print('PASS',len(tests),'offline checks')
     b.close()
-with sync_playwright() as p:run(p)
+if __name__=='__main__':
+    with sync_playwright() as p:run(p)

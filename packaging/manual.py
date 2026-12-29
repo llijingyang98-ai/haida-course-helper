@@ -10,14 +10,29 @@ def quick_start(version):
 这是个人辅助工具。请遵守学校选课规定，最终结果以教务系统为准。
 请先将 ZIP 完整解压到一个文件夹，再启动，全程无需管理员权限。
 
-已经在这台电脑的 Edge 装好 @VERSION@
+登录后直接看到「入口选择」时
+  1. 在右侧「提前填课」里点「读取轮次时间」。这个按钮只读取一次学校轮次列表。
+     如果已到「选课轮次」，助手直接识别表格。多个轮次时，请指定目标轮次。
+  2. 核对北京时间，可手填到秒。未公布轮次也能先填时间，到点只进入唯一开放轮次。
+     轮次已开放时，留空表示确认后立即进入。手填时间早于本轮开选时间会等到开选。
+  3. 选栏目，填编号或完整课程名，必要时加教师、分组或教学班号，再点「加入预约」。
+     可继续加课、排序、编辑。指定栏目更快，自动找课会核对多个栏目的结果。
+  4. 默认「只查一轮」不会提交。要实际选课，选「自动选课（轮流监控）」或「按顺序自动选课」，
+     再点「核对预约」和「确认自动选课」。看到倒计时才表示启动。需取消时点「取消预约」。
+  5. 保持本页开启、登录有效、电脑唤醒，核对电脑时间。不要刷新、切轮次或另开多个任务。
+     等待中没有保活请求。刷新会停掉倒计时，预约清单只在此标签页暂存。关页前请记下目标。
+     到点后按学校入口进入，校方验证码和确认弹窗需手动处理。以学校「选课结果」为准。
+     有多个匹配时不会自行选班。可点「修改预约清单」补充信息后重新确认。
+     如暂时只显示学分情况，助手会等待栏目，必要时更新一次学生选课页面，无栏目则停止。
+
+已经进入学生选课中心
   1. 双击「一键运行.bat」，用 Edge 打开海大教务页。
-  2. 自行登录，进入「培养管理 → 选课管理 → 学生选课中心」。
-     选择当前已开放的批次。在选课页右侧找「海大选课助手 · @VERSION@」。
+  2. 若显示常规首页，进入「培养管理 → 选课管理 → 学生选课中心」。
+     选择已开放批次，可直接用右侧搜索。空队列时也可点「提前填课 · 预约开选」。
   3. 搜课程名或编号，可再填写教师。点搜索结果里的「＋ 加入监控」。
      点「＋ 继续加课」添加下一门。用 ↑ ↓ 排序，先点「只查一轮」核对。
   4. 选择下方一种方式。完成后打开学校「选课结果」核对班级、教师和时间。
-  5. 刷新会清空当前页队列。已有目标时，先记下班级，别重复打开选课页。
+  5. 刷新会清空选课中心的运行队列。已有目标时，先记下班级，别重复打开选课页。
 
 选择合适的操作
   只看余量      点「只查一轮」。即使勾了自动选课，这个按钮也不会提交。
@@ -33,7 +48,7 @@ def quick_start(version):
   默认开快速模式，查询间隔 2 秒，可填 1 秒及以上的整数。
   切栏、翻页、查询和提交共用保护额度。每 10 秒最多 6 次，每分钟最多 24 次。
   这是本页助手的操作上限。并非校方公布的限额，实际间隔可能更长。
-  「开始时间」留空会立即开始。定时请按电脑本地时间填写，还要点启动或确认。
+  选课中心原有「开始时间」按电脑当地时间填写。入口预约面板统一按北京时间填写。
   保持电脑唤醒、页面打开和登录有效。不要另开窗口并行运行，也不要手动切栏。
   本轮未显示公选课或跨专业选课时，请核对批次和开放时间，再点「重新识别」。
   「专业内跨年级选课」与「跨专业选课」是两个不同的栏目。
@@ -52,9 +67,9 @@ def quick_start(version):
   一键运行没打开    先确认已完整解压，Haida.exe 和 BAT 位于同一文件夹。
                     若系统不允许运行本地程序，不要关闭安全保护。可手动在 Edge 打开
                     https://jxgl.hainanu.edu.cn/jsxsd/framework/xsMainV.htmlx
-  看不到面板        检查 Edge 使用的个人资料、扩展是否启用以及当前页面是否为选课批次。
+  看不到面板        检查 Edge 使用的个人资料、扩展是否启用以及当前页面是否在学校选课流程中。
   系统繁忙          助手会延长等待。遇到频率警告、验证码或登录失效时停止并人工处理。
-  想取消            点「停止」。已发出的请求不能撤回，停止不会退课。
+  想取消            倒计时中点「取消预约」，运行中点「停止」。已发出的请求不能撤回，停止不会退课。
   已选或结果不明    先查学校「选课结果」，确认具体教学班。不要盲目再次提交。
 
 压缩包入口
@@ -104,6 +119,12 @@ figcaption{font-size:13px;color:#597782;line-height:1.5;margin:8px 0 0}
 .mark i:nth-child(2){background:#74d6b4;border-color:#74d6b4}
 .mark i:nth-child(5){background:#ffbf69;border-color:#ffbf69}
 .row{display:grid;grid-template-columns:1fr 1fr;gap:23px;align-items:start}
+.earlyGrid{margin-top:18px;grid-template-columns:328px 1fr;gap:27px}
+.earlyGrid figure>.shot{border:1px solid #c2dbd9;border-radius:12px}
+.earlyGrid .lines>div{padding:12px 0}
+.earlyGrid .lines>div:first-child{padding-top:0}
+.earlyGrid .lines img{margin-top:12px}
+.earlyGrid .lines p{font-size:15px;line-height:1.65}
 .first{grid-template-columns:377px 1fr;gap:24px;align-items:center}
 .first figure{border:1px solid #cee0dd;border-radius:10px;overflow:hidden}
 .lines>div{padding:15px 0;border-bottom:1px solid #d4e4e1}
@@ -174,15 +195,15 @@ figcaption{font-size:13px;color:#597782;line-height:1.5;margin:8px 0 0}
 .pair,.pair.tight{grid-template-columns:346px 1fr;padding:10px 0;gap:22px}
 .pair .frame{padding:8px}
 .pair .copy p{font-size:15px;line-height:1.58}
-#p2 .note{margin-top:12px;padding:10px 15px}
-#p3 .choice{margin-top:15px;padding:11px 17px}
-#p3 .note{margin-top:15px;padding:11px 16px}
-#p3 .col figure{margin:10px 0}
-#p3 .cols{margin-top:18px}
-#p4 .side .lines>div{padding:9px 0}
-#p4 .side{margin:12px 0 14px}
-#p4 .table.compact td{padding:8px 10px}
-#p4 .side p{line-height:1.57}
+#p3 .note{margin-top:12px;padding:10px 15px}
+#p4 .choice{margin-top:15px;padding:11px 17px}
+#p4 .note{margin-top:15px;padding:11px 16px}
+#p4 .col figure{margin:10px 0}
+#p4 .cols{margin-top:18px}
+#p5 .side .lines>div{padding:9px 0}
+#p5 .side{margin:12px 0 14px}
+#p5 .table.compact td{padding:8px 10px}
+#p5 .side p{line-height:1.57}
 """
 def render(base, target, browser):
     def shot(n):
@@ -194,29 +215,43 @@ def render(base, target, browser):
         return f'''<section class="page" id="p{no}">
           <div class="top">海大选课助手　·　图文教程<span>{name}</span></div>
           <div class="content">{body}</div>
-          <div class="bottom">HAIDA　 /　 2.4.0<span>Windows 版　　{no:02} / 05</span></div></section>'''
+          <div class="bottom">HAIDA　 /　 2.5.1<span>Windows 版　　{no:02} / 06</span></div></section>'''
     pages=[]
     pages.append(page(1,'快速开始',f'''
-      <div class="mast"><div class="stepno">WINDOWS　 /　 VERSION 2.4.0</div>
+      <div class="mast"><div class="stepno">WINDOWS　 /　 VERSION 2.5.1</div>
       <h1>海大选课助手</h1><p>打开教务页，找到课程，核对后再决定是否提交。</p>
       <div class="mark"><i></i><i></i><i></i><i></i><i></i></div></div>
       <div class="row first">
         <figure>{shot('launcher')}</figure>
         <div class="lines">
           <div><h3>日常用「一键运行.bat」</h3><p>先将 ZIP 全部解压。双击批处理文件，直接用 Edge 打开海大教务首页。</p></div>
-          <div><h3>第一次用，先打开 Haida.exe</h3><p>点「离线演练」可以练习整套流程。这里的课程、教师和余量都是虚构的。</p></div>
+          <div><h3>第一次用，先打开 Haida.exe</h3><p>点「离线演练」可练习预约和选课。这里的课程、教师和余量都是虚构的。</p></div>
         </div>
       </div>
       <div class="launch-steps"><h2>进入真实选课页面</h2>
-        <div class="path">登录教务系统 <span>→</span> 培养管理 <span>→</span> 选课管理 <span>→</span> 学生选课中心 <span>→</span> 进入开放批次</div>
+        <div class="path">登录教务系统 <span>→</span> 入口选择 <span>→</span> 选课轮次 <span>→</span> 学生选课</div>
         <div class="strip"><span class="number">01</span><p><strong>使用已安装油猴脚本的 Edge 个人资料。</strong> 在学校页面自行完成登录和验证码。启动器不会读取或保存账号密码。</p></div>
-        <div class="strip"><span class="number">02</span><p><strong>查看右上角的助手面板。</strong> 进入批次后应看到「海大选课助手 · 2.4.0」。如果只有使用说明，请确认已经进入具体的选课批次。</p></div>
-        <div class="strip"><span class="number">03</span><p><strong>先加课，后核对。</strong> 选中搜索结果只会加入助手队列。先点「只查一轮」，看清班号、时间和余量，再选择操作方式。</p></div>
+        <div class="strip"><span class="number">02</span><p><strong>入口就能提前填课。</strong> 登录后看到「入口选择」或「选课轮次」，直接在右侧面板填课。预约步骤见第 2 页。</p></div>
+        <div class="strip"><span class="number">03</span><p><strong>如果登录后是常规首页，</strong> 依次进入「培养管理 → 选课管理 → 学生选课中心」。已有课程列表时，也可直接按第 3 页搜索。</p></div>
       </div>
-      <div class="note amber"><strong>真实提交提醒　</strong>在学校页面点「确认并开始选课」或「开始自动选课」会实际选课。只想试用时，请打开文件夹中的「离线演练.html」。</div>
-      <div class="navline"><a href="#p2">02　跨栏加课</a><a href="#p3">03　选择模式</a><a href="#p4">04　设置与核对</a><a href="#p5">05　安装与排查</a></div>'''))
-    pages.append(page(2,'跨栏目加课',f'''
-      <div class="stepno">01　 /　 建立队列</div>
+      <div class="note amber"><strong>真实提交提醒　</strong>在学校页面确认自动选课后，助手会实际点击选课。试用请打开「离线演练.html」，或选「只查一轮」。</div>
+      <div class="navline"><a href="#p2">02　提前预约</a><a href="#p3">03　跨栏加课</a><a href="#p4">04　选择模式</a><a href="#p5">05　设置与核对</a><a href="#p6">06　安装与排查</a></div>'''))
+    pages.append(page(2,'入口预约',f'''
+      <div class="stepno">01　 /　 登录后先填课</div>
+      <h1>从入口预约，到点自动进入选课</h1>
+      <p class="lead">右侧出现「提前填课」就能准备。下图用虚构轮次和课程演示，正式选课请核对学校页面。</p>
+      <div class="row earlyGrid">
+        <figure>{shot('early')}<figcaption>模拟入口。上移或下移可调整选课顺序。</figcaption></figure>
+        <div class="lines">
+          <div><h3>01　核对轮次和北京时间</h3><p>在「入口选择」点<em>读取轮次时间</em>。在「选课轮次」可直接选择。还没公布轮次时可以手填时间，到点只进入唯一开放的轮次。</p></div>
+          <div><h3>02　每门课单独添加</h3><p>填编号或完整课名，选栏目，点「加入预约」。同课多班时加教师、分组或教学班号。多个班同时匹配时，助手会停下，请补充条件。</p></div>
+          <div><h3>03　选模式，核对后确认</h3><p>默认「只查一轮」不会提交。要实际选课，选择轮流监控或按顺序自动选课，点<em>核对预约</em>，再点<em>确认自动选课</em>。已开放时留空时间会立即开始。</p></div>
+          <div><h3>04　确认倒计时已经出现</h3><p>到点后助手进入轮次并匹配班级。等待时可点「取消预约」。校方弹窗或验证需要你亲自处理。</p>{shot('timer')}</div>
+        </div>
+      </div>
+      <div class="note amber"><strong>预约期间</strong>　保持电脑唤醒、时间准确、页面开启和登录有效。刷新会取消倒计时。开选前不会定时访问学校。进入后若只显示学分情况，助手会等候并最多更新一次选课页。结束请查学校「选课结果」。</div>'''))
+    pages.append(page(3,'跨栏目加课',f'''
+      <div class="stepno">02　 /　 建立队列</div>
       <h1>把公选课和跨专业课放进同一队列</h1>
       <p class="lead">打开「离线演练.html」，在右侧面板跟着做。示例选的是世界史和工业设计。</p>
       <div class="pair"><div class="copy"><h2><span class="number">01</span>先找公选课</h2>
@@ -234,8 +269,8 @@ def render(base, target, browser):
         <p>看两张卡片上的栏目、教师、余量和时间。确认下方出现「未提交选课」再继续。</p>
       </div>{frame('preview_msg')}</div>
       <div class="note"><strong>遇到「本轮未显示」　</strong>核对批次与开放时间后点「重新识别」。专业内跨年级和跨专业是不同栏目。开放前请勿把相似栏目当成目标栏目。</div>'''))
-    pages.append(page(3,'选择运行方式',f'''
-      <div class="stepno">02　 /　 开始之前</div>
+    pages.append(page(4,'选择运行方式',f'''
+      <div class="stepno">03　 /　 开始之前</div>
       <h1>要排队选课，还是轮流等空位？</h1>
       <p class="lead">两门都有余量、先后顺序很重要时选左边。多门都在等余量时选右边。</p>
       <div class="cols">
@@ -260,8 +295,8 @@ def render(base, target, browser):
         <div><b>持续等余量，只提醒</b>不勾自动选课，点「开始提醒监控」。发现可选班级会提醒并停止。</div>
       </div>
       <div class="note amber"><strong>停止不会退课。</strong>点「停止」可以取消后续操作。已经发出的选课请求无法撤回，仍需到学校「选课结果」核对。</div>'''))
-    pages.append(page(4,'设置与结果',f'''
-      <div class="stepno">03　 /　 时间与回执</div>
+    pages.append(page(5,'设置与结果',f'''
+      <div class="stepno">04　 /　 时间与回执</div>
       <h1>设好开始时间，知道什么时候该停</h1>
       <div class="side">
         <div class="lines">
@@ -281,26 +316,26 @@ def render(base, target, browser):
         <div><h2>最后，核对学校的记录</h2><p>到「选课结果」逐门对照课程编号、班级、任课教师和上课时间。右图是虚构数据的演示回执。</p></div>
         {frame('success')}
       </div>'''))
-    pages.append(page(5,'安装与排查','''
-      <div class="stepno">04　 /　 备用步骤</div>
+    pages.append(page(6,'安装与排查','''
+      <div class="stepno">05　 /　 备用步骤</div>
       <h1>换电脑或面板没出现怎么办？</h1>
-      <p class="lead">已看到 2.4.0 面板可直接使用。换电脑、换 Edge 个人资料或恢复脚本时才需要这页。</p>
+      <p class="lead">已看到 2.5.1 面板可直接使用。换电脑、换 Edge 个人资料或恢复脚本时才需要这页。</p>
       <div class="checks">
         <div><div><h3>确认运行环境</h3><p>Windows 10 / 11、.NET Framework 4.8 和 Microsoft Edge。真实页面还需要篡改猴（Tampermonkey）。先在 Edge 官方扩展商店安装或启用它。</p></div></div>
         <div><div><h3>复制包内的脚本</h3><p>双击 Haida.exe，点「复制油猴脚本」，这会替换当前剪贴板。也可用记事本打开「油猴脚本」文件夹中的 haida.user.js，按 Ctrl + A、Ctrl + C。请勿直接双击 .js 文件。</p></div></div>
         <div><div><h3>在油猴编辑器保存</h3><p>打开油猴管理面板，编辑已有的「海大选课助手」。初次安装则添加新脚本。全选编辑器内容，按 Ctrl + V 粘贴，再按 Ctrl + S 保存。只保留一份已启用的同名脚本。</p></div></div>
-        <div><div><h3>回到 Edge 确认版本</h3><p>核对油猴中显示的名称和 2.4.0 版本，打开新的选课批次页面查看助手。旧标签页可能仍运行旧版。刷新前请先记下待选班级。</p></div></div>
+        <div><div><h3>回到 Edge 确认版本</h3><p>核对油猴中显示的名称和 2.5.1 版本，打开新的选课批次页面查看助手。旧标签页可能仍运行旧版。刷新前请先记下待选班级。</p></div></div>
       </div>
       <div class="block"><h2 class="rule-title">打不开时按现象排查</h2>
       <table class="table">
         <tr><td>双击 BAT 没反应</td><td>先完整解压 ZIP。确认「一键运行.bat」与 Haida.exe 在同一层，且未单独改名。也可以直接用 Edge 打开下方教务链接。</td></tr>
         <tr><td>启动器被拦截</td><td>启动器未做商业代码签名。请保留系统安全设置，按上方记事本方式复制脚本。教程和演练可直接打开。</td></tr>
-        <tr><td>能登录但没面板</td><td>检查是否使用正确的 Edge 个人资料，脚本是否启用，油猴能否在教务域名运行，以及是否已进入具体选课批次。</td></tr>
+        <tr><td>能登录但没面板</td><td>检查是否使用正确的 Edge 个人资料，脚本是否启用，油猴能否在教务域名运行，以及是否在入口选择、轮次或学生选课页。</td></tr>
       </table></div>
       <div class="note"><strong>海大教务入口</strong>　登录和验证请在学校页面自行完成。
       <a class="footurl" href="https://jxgl.hainanu.edu.cn/jsxsd/framework/xsMainV.htmlx">https://jxgl.hainanu.edu.cn/jsxsd/framework/xsMainV.htmlx</a></div>
       <div class="block"><p class="muted">本工具为个人辅助工具，使用时请遵守学校选课规定。离线演练使用虚构数据，无法预测真实名额、开放范围、响应时间或录取结果。</p></div>'''))
-    html='<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>海大选课助手 · 图文教程 2.4.0</title><style>'+STYLES+'</style></head><body>'+''.join(pages)+'</body></html>'
+    html='<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>海大选课助手 · 图文教程 2.5.1</title><style>'+STYLES+'</style></head><body>'+''.join(pages)+'</body></html>'
     (base/'manual.html').write_text(html,encoding='utf-8')
     doc=browser.new_page(viewport={'width':960,'height':1250},device_scale_factor=1)
     doc.route('**/*',lambda r:r.abort())
@@ -317,8 +352,8 @@ def render(base, target, browser):
             display_header_footer=False,tagged=True,outline=True)
     doc.close()
     with fitz.open(target) as pdf:
-        assert pdf.page_count==5,pdf.page_count
-        for ix,text in enumerate(['日常用','工业设计','确认并开始选课','操作限速保护','复制油猴脚本']):
+        assert pdf.page_count==6,pdf.page_count
+        for ix,text in enumerate(['日常用','核对预约','工业设计','确认并开始选课','操作限速保护','复制油猴脚本']):
             assert text in pdf[ix].get_text().replace(' ','').replace('\n',''),(ix,text)
-        assert sum(len(page.get_links()) for page in pdf)>=5
+        assert sum(len(page.get_links()) for page in pdf)>=6
     assert all(page['gap']>=8 and page['overflow']==0 and page['images'] for page in measurements),measurements

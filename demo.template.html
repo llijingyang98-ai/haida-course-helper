@@ -16,14 +16,19 @@ footer button{margin:5px 4px 5px 0}#log{padding:16px;background:#d9f1e9;border-r
 </style>
 <main>
 <small>本地演示　/　虚构课程</small>
-<h1>快速轮查与顺序选课</h1>
+<h1>提前填课与自动选课</h1>
 <p>下方为虚构的多栏目课表。页面禁止联网，所有操作只影响模拟数据。</p>
+<section style="padding:15px 19px;background:#e2f1ef;border-radius:12px;margin:14px 0">
+<b>练习预约</b>　打开右侧「提前填课 · 预约开选」，选择公选课并输入 HIS03，再加跨专业课 DES01。
+自选一个稍晚的时间，选择「按顺序自动选课」，核对后确认，即可看到倒计时。留空会立即演练。
+<div id="trialWindow" style="font-size:13px;color:#446460"></div>
+</section>
 <ol>
 <li>可点「公选课」或「跨专业选课」切换栏目。也可以选「自动找课」，输入「世界史」，试试跨栏目搜索。</li>
 <li>在「必修选课」中搜索「大学英语」，点击班级，再点「＋ 继续加课」。再选「公选课」，输入「世界史」并添加。</li>
 <li>点「队列」查看列表，用 ↑ ↓ 排序。点「按顺序选课」核对清单后，再确认开始。右侧会逐门显示结果。</li>
 <li>默认开启「快速模式」，查询间隔为 2 秒。点「只查一轮」可以试查两个栏目，不会提交。取消快速模式可对比速度。</li>
-<li>切栏、查询、翻页和选课共用限速，每 10 秒最多 6 次、每分钟最多 24 次。页面提示频繁操作时助手会停止，需手动重新开始。</li>
+<li>切栏、查询、翻页和选课共用限速，每 10 秒最多 6 次、每分钟最多 24 次。遇到学校的频率提醒时助手会停止，需手动重新开始。</li>
 <li>体验等待名额时，重置后先搜「大学物理」，教师填「王老师」。添加后继续加课，再添加 ENG02。</li>
 <li>顺序选课会等待物理放出名额。点下方「模拟物理有人退课」，物理首次提交会失败，重试成功后立即处理英语。</li>
 <li>若改用「监控时自动选课」，物理满员时会继续查英语，下一轮再查物理。所有操作只作用于演示数据。</li>
@@ -43,10 +48,13 @@ footer button{margin:5px 4px 5px 0}#log{padding:16px;background:#d9f1e9;border-r
 <p id="log" aria-live="polite">尚未点击模拟选课按钮。</p>
 <hr style="border:0;border-top:1px solid #d5e1df">
 <p><button id="copy">复制油猴脚本</button>　<span id="copied" aria-live="polite">也可直接使用 haida.user.js 文件。</span></p>
-<p>油猴 → 添加新脚本 → 全选替换模板 → Ctrl + S 保存。刷新海大教务主页，进入学生选课中心。真实选课请以「选课结果」为准。</p>
+<p>油猴 → 添加新脚本 → 全选替换模板 → Ctrl + S 保存。打开海大教务「入口选择」或「选课轮次」页，可提前录入。真实选课请以「选课结果」为准。</p>
 </main>
 <script>
 const one=s=>document.querySelector(s);
+const demoDay=new Date(Date.now()+28800000).toISOString().slice(0,10);
+const followingDay=new Date(Date.now()+115200000).toISOString().slice(0,10);
+one('#trialWindow').textContent='选课名称：演练轮次 选课时间：'+demoDay+' 00:00 ~ '+followingDay+' 23:59 本次选课仅限本地。';
 one('#copy').onclick=async()=>{
  const source=/* SOURCE_JS */;
  try{
