@@ -181,33 +181,33 @@
    const ui=host.attachShadow({mode:'open'}), $=s=>ui.querySelector(s);
    ui.innerHTML=`<style>
     *{box-sizing:border-box} [hidden]{display:none!important}
-    details{width:min(398px,calc(100vw - 24px));background:white;border:1px solid #d3e4e2;border-radius:15px;overflow:hidden;
-      font:14px/1.45 "Microsoft YaHei UI","Microsoft YaHei",system-ui,sans-serif;color:#173742;box-shadow:0 12px 36px #0d303626}
+    details{overflow:hidden;color:#173742;width:min(398px,calc(100vw - 24px));border:1px solid #d3e4e2;
+      box-shadow:0 12px 36px #0d303626;border-radius:15px;font:14px/1.45 "Microsoft YaHei UI","Microsoft YaHei",system-ui,sans-serif;background:white}
     details:not([open]){width:auto}
-    summary{padding:13px 15px;cursor:pointer;background:#075859;color:#fff;line-height:20px;font-weight:650}
-    main{padding:13px 15px;max-height:calc(100vh - 91px);overflow:auto;overscroll-behavior:contain}
-    .line,.pair,.bar,.trio{display:flex;align-items:center;justify-content:space-between;gap:7px}
+    summary{padding:13px 15px;color:#fff;background:#075859;line-height:20px;cursor:pointer;font-weight:650}
+    main{overscroll-behavior:contain;padding:13px 15px;max-height:calc(100vh - 91px);overflow:auto}
+    .line,.pair,.bar,.trio{justify-content:space-between;align-items:center;gap:7px;display:flex}
     .pair>*{flex:1;min-width:0}.pair>.grow{flex:1.7}.trio>button:first-child{flex:1}
     b,h3{font-weight:650}h3{margin:0;font-size:15px}hr{border:0;border-top:1px solid #dfecea;margin:12px 0}
-    small,.muted,output{color:#4a6870;display:block;font-size:12px;line-height:1.55;overflow-wrap:anywhere}
+    small,.muted,output{overflow-wrap:anywhere;font-size:12px;color:#4a6870;display:block;line-height:1.55}
     .line small{color:#186859}label{display:block;font-weight:550;font-size:13px}
     label+input,label+select{margin-top:5px}
-    input,select,button{font:inherit;color:inherit;min-width:0;border-radius:8px;min-height:34px;padding:6px 8px}
+    input,select,button{font:inherit;min-height:34px;min-width:0;padding:6px 8px;border-radius:8px;color:inherit}
     select,input{width:100%;background:white;border:1px solid #c4d6d8}
     input:focus,select:focus,button:focus-visible,summary:focus-visible{outline:2px solid #1a948b;outline-offset:1px}
-    button{border:0;background:#e6f3f1;color:#085c57;cursor:pointer;font-size:13px;font-weight:600;white-space:nowrap}
+    button{cursor:pointer;font-size:13px;font-weight:600;border:0;background:#e6f3f1;color:#085c57;white-space:nowrap}
     button:hover{filter:brightness(.95)}button:disabled{opacity:.5;cursor:default}button.primary{background:#05655d;color:white}
     button.danger{background:#a53329;color:white}.ghost{background:#eff4f5;color:#48616c}
-    .link{background:transparent;font-size:12px;padding:1px 2px;min-height:24px}
+    .link{padding:1px 2px;font-size:12px;background:transparent;min-height:24px}
     .space{margin-top:7px}.pale{padding:9px 11px;border-radius:10px;background:#edf7f5}
     #clock,#remaining{font-variant-numeric:tabular-nums}#clock{font-size:13px;color:#0e6a63}
     #roundNote{margin:4px 0;color:#415f6a}#round{font-size:13px}#when{height:36px}
     #useTime{align-self:end}#subjects{max-height:176px;overflow:auto;overscroll-behavior:contain}
-    #subjects:empty{display:none}.item{border-bottom:1px solid #e1eeec;padding:7px 0;display:flex;align-items:center;gap:6px}
+    #subjects:empty{display:none}.item{padding:7px 0;display:flex;align-items:center;border-bottom:1px solid #e1eeec;gap:6px}
     .item>div:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
-    .item .tools{display:flex;gap:3px}.tools button{font-size:12px;min-height:27px;padding:2px 6px;border-radius:6px}
+    .item .tools{display:flex;gap:3px}.tools button{border-radius:6px;min-height:27px;font-size:12px;padding:2px 6px}
     #mode{font-size:13px}#period{width:80px}#decision{padding:9px 0}
-    #countdown{text-align:center;margin:4px 0 10px}#remaining{font-size:29px;letter-spacing:1px;color:#075859;display:block}
+    #countdown{text-align:center;margin:4px 0 10px}#remaining{color:#075859;display:block;font-size:29px;letter-spacing:1px}
     #report{margin-top:8px}#report[data-error=yes]{color:#9d311d;font-weight:550}
     #commit,#arm,#cancel{min-height:39px;font-size:14px}#cancel{width:100%}
     main[data-state=locked] #edit,main[data-state=locked] #settingsGate,main[data-state=locked] #resetList,
@@ -223,31 +223,31 @@
        <select id="round" aria-label="选课轮次"></select>
        <small id="roundNote"></small>
        <div class="line"><label for="when">开始时间（北京时间）</label><button id="useTime" class="link">按开选时间</button></div>
-       <input id="when" type="datetime-local" step="1" aria-label="预约开始时间">
+       <input step="1" id="when" type="datetime-local" aria-label="预约开始时间">
        <hr>
        <div class="line"><h3>提前填课</h3><small>按课程编号或完整名称匹配</small></div>
-       <div class="pair space"><input class="grow" id="planWord" maxlength="100" placeholder="课程编号或完整名称" aria-label="预约课程名称或编号">
+       <div class="pair space"><input maxlength="100" id="planWord" class="grow" aria-label="预约课程名称或编号" placeholder="课程编号或完整名称">
        <select id="area" aria-label="目标栏目"></select></div>
-       <input id="custom" maxlength="100" class="space" placeholder="填写学校栏目全名" aria-label="栏目全名" hidden>
+       <input class="space" hidden placeholder="填写学校栏目全名" aria-label="栏目全名" maxlength="100" id="custom">
        <div class="pair space">
-         <input id="planTeacher" maxlength="100" placeholder="教师（选填）" aria-label="预约教师">
-         <input id="planGroup" maxlength="100" placeholder="分组或教学班号（选填）" aria-label="预约分组或教学班号">
+         <input placeholder="教师（选填）" id="planTeacher" aria-label="预约教师" maxlength="100">
+         <input id="planGroup" placeholder="分组或教学班号（选填）" maxlength="100" aria-label="预约分组或教学班号">
        </div>
-       <div class="trio space"><button id="addPlan">＋ 加入预约</button><button id="undoEdit" class="ghost" hidden>取消编辑</button></div>
+       <div class="trio space"><button id="addPlan">＋ 加入预约</button><button id="undoEdit" hidden class="ghost">取消编辑</button></div>
        <small class="space">同课多班建议填教师和分组。匹配不唯一时不提交。</small>
      </div>
-     <div id="countdown" class="pale space" hidden><span id="remaining"></span><small id="deadline"></small></div>
+     <div id="countdown" hidden class="pale space"><span id="remaining"></span><small id="deadline"></small></div>
      <div class="line space"><b id="subjectCount">预约清单</b><button id="resetList" class="link">清空</button></div>
      <div id="subjects"></div>
      <section id="settingsGate">
        <hr>
        <div class="pair"><label for="mode" class="grow">到点执行</label><label for="period" style="max-width:80px">间隔（秒）</label></div>
-       <div class="line space"><select id="mode"></select><input id="period" type="number" min="1" max="2147483" step="1" value="2"></div>
-       <div class="trio space"><button class="primary" id="arm">核对预约</button><button class="ghost" id="backCenter" hidden>返回选课面板</button></div>
+       <div class="line space"><select id="mode"></select><input type="number" min="1" value="2" max="2147483" id="period" step="1"></div>
+       <div class="trio space"><button class="primary" id="arm">核对预约</button><button id="backCenter" hidden class="ghost">返回选课面板</button></div>
      </section>
      <div id="decision" hidden><div class="pale"><b id="recap"></b><small id="detailsGate"></small><small id="policy" class="space"></small></div>
      <div class="trio space"><button id="commit" class="primary"></button><button id="rework" class="ghost">返回修改</button></div></div>
-     <button class="danger space" id="cancel" hidden>取消预约</button>
+     <button id="cancel" hidden class="danger space">取消预约</button>
      <output id="report" role="status"></output>
    </main></details>`;
    document.body.append(host);
@@ -609,27 +609,27 @@
   ui.innerHTML=`
   <style>
     *{box-sizing:border-box}
-    details{width:min(382px,95vw);color:#183747;background:#fff;box-shadow:0 4px 30px #0123;border:1px solid #dbe8e7;
-      font:14px/1.55 system-ui,"Microsoft YaHei",sans-serif;border-radius:14px;overflow:hidden;text-align:left}
+    details{text-align:left;overflow:hidden;color:#183747;width:min(382px,95vw);border:1px solid #dbe8e7;
+      box-shadow:0 4px 30px #0123;border-radius:14px;font:14px/1.55 system-ui,"Microsoft YaHei",sans-serif;background:#fff}
     details:not([open]){width:auto}summary{background:#075859;color:white;font-weight:650;cursor:pointer;padding:12px 14px}
     main{padding:12px 14px;max-height:calc(100vh - 98px);overflow:auto;overscroll-behavior:contain}
-    button,input{font:inherit;border-radius:8px}button{background:#e8f3f1;color:#125757;font-weight:600;border:0;cursor:pointer;padding:7px 9px}
+    button,input{font:inherit;border-radius:8px}button{cursor:pointer;border:0;background:#e8f3f1;padding:7px 9px;font-weight:600;color:#125757}
     button:hover:not(:disabled){filter:brightness(.95)}button:disabled{opacity:.52;cursor:default}
-    input{accent-color:#07635d;border:1px solid #b9cdcf;padding:6px;color:#12384a;background:#fff;max-width:100%}
+    input{border:1px solid #b9cdcf;accent-color:#07635d;background:#fff;padding:6px;color:#12384a;max-width:100%}
     input[type=checkbox]{vertical-align:middle;margin-right:5px}input[type=number]{width:78px}
     label{display:block;margin:6px 0}.line{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
     small{display:block;font-size:12px;color:#526c76;line-height:1.55}#queue,#items{max-height:min(218px,29vh);overflow:auto;overscroll-behavior:contain}
-    #items button,article{display:block;width:100%;text-align:left;border:1px solid #dbe7e8;margin:7px 0;background:#fff;padding:8px 9px;border-radius:8px;overflow-wrap:anywhere}
+    #items button,article{border-radius:8px;width:100%;margin:7px 0;overflow-wrap:anywhere;background:#fff;padding:8px 9px;border:1px solid #dbe7e8;display:block;text-align:left}
     article button{font-size:12px;padding:3px 7px;margin-left:4px}article strong{display:block;max-width:228px;font-size:13px}
     [data-tone=good]{border-left:4px solid #0d8b70!important}[data-tone=bad]{border-left:4px solid #cd6432!important}
     [data-tone=bad] small:last-child{color:#994225}[data-tone=good] small:last-child{color:#075c4b}
     #run{color:white;background:#08665d;flex:1}#stop{background:#ffece8;color:#913b2a}#actions{margin:10px 0}
     #pick{background:#075859;color:white}#autoLabel{font-weight:600}
-    output{display:block;background:#edf5f5;overflow-wrap:anywhere;border-radius:8px;padding:9px 10px;margin-top:8px;font-size:13px;white-space:pre-line}
+    output{border-radius:8px;display:block;margin-top:8px;font-size:13px;background:#edf5f5;white-space:pre-line;overflow-wrap:anywhere;padding:9px 10px}
     #intervalNote{margin:3px 0}#date{width:100%}#events{margin-top:6px}#events small{font-size:11px;padding-top:4px}
     [hidden]{display:none!important}
     #lookup{padding:0 0 9px;border-bottom:1px solid #dae7e6;margin-bottom:10px}
-    select{font:inherit;min-width:0;padding:6px 4px;border:1px solid #b9cdcf;color:#183747;background:#fff;border-radius:8px}
+    select{background:#fff;border:1px solid #b9cdcf;border-radius:8px;padding:6px 4px;min-width:0;color:#183747;font:inherit}
     #lookup label{font-size:12px;font-weight:600;margin:0 0 4px;color:#446470}
     #keyword{width:100%;margin-bottom:7px}
     .searchRow{display:grid;grid-template-columns:minmax(86px,1fr) minmax(85px,1.1fr) auto;gap:6px}
@@ -708,7 +708,7 @@
   <details open><summary>海大选课助手 · 2.5.1</summary>
   <main>
     <div id="running" hidden><b id="progress"></b><button id="pause">停止</button></div>
-    <section id="review" hidden aria-label="核对选课顺序">
+    <section aria-label="核对选课顺序" hidden id="review">
       <h3>核对选课顺序</h3>
       <div id="reviewTotal"></div>
       <p>确认后会在学校系统实际选课。按下方顺序逐门处理，上一门成功或已选后立即查下一门。同编号只选一个班。</p>
@@ -716,7 +716,7 @@
       <div class="line"><button id="backEdit">返回修改</button><button id="batchYes">确认并开始选课</button></div>
     </section>
     <section id="lookup" aria-label="搜索课程">
-      <button id="gateReopen" hidden style="width:100%;margin:0 0 8px;background:#e5f3f1;color:#075859">提前填课 · 预约开选</button>
+      <button id="gateReopen" style="width:100%;margin:0 0 8px;background:#e5f3f1;color:#075859" hidden>提前填课 · 预约开选</button>
       <div class="line scopeHead"><label for="scope">选课栏目</label><span id="found" aria-live="polite">正在识别栏目</span></div>
       <div class="scopeRow">
         <select id="scope" aria-label="选课栏目"><option value="">当前栏目</option></select>
@@ -727,9 +727,9 @@
         <button id="majorScope">跨专业选课<small>识别中</small></button>
       </div>
       <label for="keyword">课程名称或编号</label>
-      <input id="keyword" type="search" autocomplete="off" placeholder="输入课程名称或编号，按回车搜索">
+      <input placeholder="输入课程名称或编号，按回车搜索" type="search" autocomplete="off" id="keyword">
       <div class="searchRow">
-        <input id="teacher" type="search" aria-label="上课教师" placeholder="教师（可选）" autocomplete="off">
+        <input id="teacher" type="search" placeholder="教师（可选）" aria-label="上课教师" autocomplete="off">
         <button id="search">搜索</button>
       </div>
       <div id="feedback" role="status">可只填教师。自动找课先查当前栏目，再依次查其他栏目。</div>
@@ -747,11 +747,11 @@
     <small id="how">用 ↑ ↓ 排序，同编号互为备选。刷新会清空队列。</small>
     <section id="settings">
       <div class="sep"></div>
-      <div class="line"><label>查询间隔 <input id="seconds" type="number" min="1" step="1" value="2" required> 秒</label><button id="preview">只查一轮</button></div>
-      <div class="line"><label><input id="fast" type="checkbox" checked>快速模式</label><small>只查一轮不会提交</small></div>
+      <div class="line"><label>查询间隔 <input type="number" min="1" value="2" step="1" required id="seconds"> 秒</label><button id="preview">只查一轮</button></div>
+      <div class="line"><label><input checked id="fast" type="checkbox">快速模式</label><small>只查一轮不会提交</small></div>
       <small id="intervalNote"></small>
       <small id="rateNote">限速始终开启 · 最多 6 次 / 10 秒、24 次 / 分钟。切栏、翻页、查询和选课都计入。</small>
-      <label>开始时间（留空立即）<input id="date" type="datetime-local" step="1"></label>
+      <label>开始时间（留空立即）<input id="date" step="1" type="datetime-local"></label>
       <label id="autoLabel"><input type="checkbox" id="auto">监控时自动选课，明确失败后重试</label>
       <small id="modeHint"></small>
       <div class="line" id="actions"><button id="run">开始提醒监控</button><button id="stop" disabled>停止</button></div>
